@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as fixture:
     service.send_push = gateway
 
     # The real handler and SQLite watch store are restarted between arming and delivery.
-    def request(data, owner="test-owner"):
+    def request(data, owner="test-owner", path="/callback", headers=None):
         with HTTPServer(("127.0.0.1", 0), service.Handler) as server:
 
             def serve():
@@ -58,11 +58,12 @@ with tempfile.TemporaryDirectory() as fixture:
             client = http.client.HTTPConnection(*server.server_address, timeout=3)
             client.request(
                 "POST",
-                "/callback",
+                path,
                 body=json.dumps(data),
                 headers={
                     "Content-Type": "application/json",
                     "Tailscale-User-Login": owner,
+                    **(headers or {}),
                 },
             )
             reply = client.getresponse()
@@ -166,12 +167,48 @@ with tempfile.TemporaryDirectory() as fixture:
     assert request(dict(cancel, action="cancel"))[0] == 200
     tick()
     assert deliveries == [ident, ident, finish["id"]]
+    # A tunnel ticket must survive a service restart, stay bound to its paired
+    # device and stop both dispatch and reads when that T3 session is revoked.
+    src.execute(
+        "CREATE TABLE auth_sessions(session_id,scopes,expires_at,revoked_at,proof_key_thumbprint)"
+    )
+    src.execute(
+        "INSERT INTO auth_sessions VALUES(?,?,'2099-01-01',NULL,'key')",
+        ("paired", json.dumps(["orchestration:read", "orchestration:operate"])),
+    )
+    src.commit()
+    public = dict(arm, id=str(uuid.uuid4()))
+    enrollment = service.Service()
+    with enrollment.db:
+        secret = enrollment.issue(public["id"], "paired")["credential"]
+    enrollment.db.close()
+
+    def public_request(action, credential=secret):
+        return request(
+            dict(public, action=action),
+            path="/pocket/callback",
+            headers={"Authorization": "Bearer " + credential},
+        )
+
+    assert public_request("schedule", "unrelated")[0] == 403
+    assert public_request("schedule")[0] == 200
+    assert request(dict(public, action="release"))[0] == 403
+    assert public_request("release")[0] == 200
+    src.execute(
+        "UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE session_id='paired'"
+    )
+    src.commit()
+    tick()
+    assert deliveries == [ident, ident, finish["id"]]
+    assert public_request("answer")[0] == 403
     print(
         json.dumps(
             {
                 "command": "python3 scenario.py",
                 "fixture": "two runs, pending question, completion",
                 "passed": [
+                    "revoked tunnel session suppresses ring and answer",
+                    "per-call grant and legacy route isolation",
                     "owner isolation",
                     "environment binding",
                     "idempotent arm",

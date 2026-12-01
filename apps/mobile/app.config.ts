@@ -299,6 +299,9 @@ const config: ExpoConfig = {
       ...(process.env.T3_POCKET_CALLBACK_URL
         ? { PocketCallbackURL: process.env.T3_POCKET_CALLBACK_URL }
         : {}),
+      ...(process.env.T3_POCKET_CALLBACK_ENVIRONMENT_ID
+        ? { PocketCallbackEnvironmentID: process.env.T3_POCKET_CALLBACK_ENVIRONMENT_ID }
+        : {}),
       ITSAppUsesNonExemptEncryption: false,
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
       ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"

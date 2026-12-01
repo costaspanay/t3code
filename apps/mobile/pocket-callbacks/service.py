@@ -1,5 +1,9 @@
-"""Single-owner Pocket Voice callback service. Bind only behind private Tailscale Serve."""
+"""Single-owner Pocket Voice callback service. Loopback companion for the authenticated mobile gateways."""
 
+import hashlib
+import hmac
+import http.client
+import secrets
 import json
 import os
 import re
@@ -51,7 +55,61 @@ class Service:
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS sends(call TEXT, tool TEXT, PRIMARY KEY(call,tool))"
         )
+        self.db.execute("""CREATE TABLE IF NOT EXISTS call_auth(
+              id TEXT PRIMARY KEY, session TEXT NOT NULL, digest BLOB NOT NULL, expires REAL NOT NULL)""")
         self.db.commit()
+
+    def active_session(self, src, session):
+        row = src.execute(
+            """SELECT scopes FROM auth_sessions WHERE session_id=?
+            AND revoked_at IS NULL AND julianday(expires_at)>julianday('now')
+            AND proof_key_thumbprint IS NOT NULL""",
+            (session,),
+        ).fetchone()
+        return row and {"orchestration:read", "orchestration:operate"} <= set(
+            json.loads(row[0])
+        )
+
+    def issue(self, ident, session):
+        ident = str(uuid.UUID(ident))
+        with self.source() as src:
+            if not self.active_session(src, session):
+                raise PermissionError()
+        if self.db.execute("SELECT 1 FROM calls WHERE id=?", (ident,)).fetchone():
+            raise ValueError("Callback ID already registered")
+        credential = secrets.token_urlsafe(32)
+        if not self.db.execute(
+            "INSERT OR IGNORE INTO call_auth VALUES(?,?,?,?)",
+            (
+                ident,
+                session,
+                hashlib.sha256(credential.encode()).digest(),
+                time.time() + 86400,
+            ),
+        ).rowcount:
+            raise ValueError("Callback ID already registered")
+        return {"credential": credential, "environmentId": self.env}
+
+    def authorize(self, ident, public, authorization):
+        row = self.db.execute(
+            "SELECT * FROM call_auth WHERE id=?", (str(uuid.UUID(ident)),)
+        ).fetchone()
+        if not public:
+            if row:
+                raise PermissionError()
+            return
+        if (
+            not row
+            or row["expires"] <= time.time()
+            or not authorization.startswith("Bearer ")
+        ):
+            raise PermissionError()
+        digest = hashlib.sha256(authorization[7:].encode()).digest()
+        if not hmac.compare_digest(row["digest"], digest):
+            raise PermissionError()
+        with self.source() as src:
+            if not self.active_session(src, row["session"]):
+                raise PermissionError()
 
     def source(self):
         return closing(
@@ -220,6 +278,10 @@ class Service:
         now = time.time()
         self.db.execute("DELETE FROM calls WHERE expires<=?", (now,))
         self.db.execute("DELETE FROM sends WHERE call NOT IN (SELECT id FROM calls)")
+        self.db.execute(
+            "DELETE FROM call_auth WHERE expires<=? AND id NOT IN (SELECT id FROM calls)",
+            (now,),
+        )
         watches = self.db.execute(
             "SELECT * FROM calls WHERE state='armed' AND ready<=?", (now,)
         ).fetchall()
@@ -227,6 +289,17 @@ class Service:
             return
         with self.source() as src:
             for row in watches:
+                auth = self.db.execute(
+                    "SELECT session, expires FROM call_auth WHERE id=?", (row["id"],)
+                ).fetchone()
+                if auth and (
+                    auth["expires"] <= now
+                    or not self.active_session(src, auth["session"])
+                ):
+                    self.db.execute(
+                        "UPDATE calls SET state='cancelled' WHERE id=?", (row["id"],)
+                    )
+                    continue
                 run = src.execute(
                     "SELECT status FROM orchestration_v2_projection_runs WHERE run_id=?",
                     (row["run"],),
@@ -310,14 +383,63 @@ def send_push(ident, token):
 class Handler(BaseHTTPRequestHandler):
     timeout = 5
 
+    def do_GET(self):
+        if self.path != "/pocket/grant" or self.headers.get("Origin"):
+            return self.reply(403, {})
+        try:
+            ident = str(uuid.UUID(self.headers.get("X-Pocket-Callback-Id", "")))
+            host = (ROOT / "tunnel/host").read_text().strip()
+            proof = self.headers.get("DPoP", "")
+            auth = self.headers.get("Authorization", "")
+            if (
+                self.headers.get("Host") != host
+                or not proof
+                or len(proof) > 8192
+                or not auth.startswith("DPoP ")
+                or len(auth) > 8192
+            ):
+                raise PermissionError()
+            # T3 validates the device proof against its original HTTPS URL.
+            with closing(
+                http.client.HTTPConnection("127.0.0.1", 3773, timeout=4)
+            ) as t3:
+                t3.request(
+                    "GET",
+                    "/api/auth/session",
+                    headers={
+                        "Host": host,
+                        "X-Forwarded-Host": host,
+                        "X-Forwarded-Proto": "https",
+                        "DPoP": proof,
+                        "Authorization": auth,
+                    },
+                )
+                response = t3.getresponse()
+                if response.status != 200:
+                    raise PermissionError()
+                me = json.loads(response.read(65536))
+            if me.get("authenticated") is not True or not me.get("sessionId"):
+                raise PermissionError()
+            with self.server.service.db:
+                grant = self.server.service.issue(ident, me["sessionId"])
+            self.reply(200, grant)
+        except PermissionError:
+            self.reply(403, {})
+        except (ValueError, TypeError, KeyError):
+            self.reply(409, {})
+        except (OSError, sqlite3.Error, http.client.HTTPException):
+            self.reply(503, {})
+
     def do_POST(self):
-        if (
-            self.path != "/callback"
-            or self.headers.get("Tailscale-User-Login") != OWNER
-            or self.headers.get("Origin")
+        public = self.path == "/pocket/callback"
+        if self.headers.get("Origin") or (
+            not public
+            and (
+                self.path != "/callback"
+                or self.headers.get("Tailscale-User-Login") != OWNER
+            )
         ):
-            self.send_error(403)
-            return
+            return self.reply(403, {})
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if (
@@ -327,8 +449,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid callback.")
             data = json.loads(self.rfile.read(length))
             with self.server.service.db:
+                self.server.service.authorize(
+                    data["id"], public, self.headers.get("Authorization", "")
+                )
                 result = self.server.service.handle(data)
             status = 200
+        except PermissionError:
+            status, result = 403, {}
         except (KeyError, TypeError, ValueError, AttributeError):
             status, result = (
                 409,
@@ -339,8 +466,12 @@ class Handler(BaseHTTPRequestHandler):
                 503,
                 {"error": "Callback service is temporarily unavailable."},
             )
+        self.reply(status, result)
+
+    def reply(self, status, result):
         body = encode(result)
         self.send_response(status)
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

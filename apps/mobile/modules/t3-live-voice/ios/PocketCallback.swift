@@ -21,6 +21,7 @@ private struct CallbackTicket: Codable {
   let id: UUID
   let thread: String
   let environment: String
+  let credential: String?
   let server: URL
   let key: String
   let model: String
@@ -60,6 +61,15 @@ private struct CallbackTicket: Codable {
   static func remove(_ id: UUID) { SecItemDelete(query(id) as CFDictionary) }
 }
 
+private final class CallbackTransport: NSObject, URLSessionTaskDelegate {
+  static let shared = CallbackTransport()
+  func urlSession(_ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void) {
+    completionHandler(nil)
+  }
+}
+
 private enum CallbackError: LocalizedError {
   case unavailable
   var errorDescription: String? { "Pocket Voice could not confirm the callback on the paired Mac." }
@@ -69,6 +79,34 @@ final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate
   @unchecked Sendable
 {
   static let shared = PocketCallback()
+  static var grantURL: URL? {
+    guard let raw = Bundle.main.object(forInfoDictionaryKey: "PocketCallbackURL") as? String,
+      var parts = URLComponents(string: raw), parts.scheme == "https", parts.host != nil,
+      parts.path == "/pocket/callback", parts.user == nil, parts.password == nil,
+      parts.query == nil, parts.fragment == nil else { return nil }
+    parts.path = "/api/auth/session"
+    return parts.url
+  }
+
+  private func grant(_ id: UUID, _ input: [String: String]) async throws -> String {
+    guard let url = Self.grantURL,
+      let bound = Bundle.main.object(forInfoDictionaryKey: "PocketCallbackEnvironmentID") as? String,
+      bound == input["environmentId"], let authorization = input["authorization"],
+      authorization.hasPrefix("DPoP "), let proof = input["proof"], !proof.isEmpty
+    else { throw CallbackError.unavailable }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+    request.httpShouldHandleCookies = false
+    request.setValue(authorization, forHTTPHeaderField: "Authorization")
+    request.setValue(proof, forHTTPHeaderField: "DPoP")
+    request.setValue(id.uuidString.lowercased(), forHTTPHeaderField: "X-Pocket-Callback-Id")
+    let (data, response) = try await URLSession.shared.data(for: request, delegate: CallbackTransport.shared)
+    guard (response as? HTTPURLResponse)?.statusCode == 200,
+      let body = try JSONSerialization.jsonObject(with: data) as? [String: String],
+      body["environmentId"] == bound, let credential = body["credential"], !credential.isEmpty
+    else { throw CallbackError.unavailable }
+    return credential
+  }
+
   private var registry: PKPushRegistry?
   private var token: String?
   private var provider: CXProvider?
@@ -135,11 +173,15 @@ final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate
     request.httpMethod = "POST"
     request.timeoutInterval = 15
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpShouldHandleCookies = false
+    if let credential = ticket.credential {
+      request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
+    }
     var body = fields
     body["action"] = action
     body["id"] = ticket.id.uuidString.lowercased()
     request.httpBody = try JSONEncoder().encode(body)
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (data, response) = try await URLSession.shared.data(for: request, delegate: CallbackTransport.shared)
     guard (response as? HTTPURLResponse)?.statusCode == 200,
       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { throw CallbackError.unavailable }
@@ -166,8 +208,10 @@ final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate
       url.scheme == "https", url.host != nil,
       let trigger = input["trigger"], ["finished", "attention", "either"].contains(trigger)
     else { throw CallbackError.unavailable }
+    let id = UUID()
+    let credential = url.path == "/pocket/callback" ? try await grant(id, input) : nil
     let ticket = CallbackTicket(
-      id: UUID(), thread: thread, environment: env, server: url,
+      id: id, thread: thread, environment: env, credential: credential, server: url,
       key: key, model: model, voice: name, expires: Date().addingTimeInterval(86400))
     try ticket.save()
     let previous = index[target]

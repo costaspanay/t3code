@@ -23,6 +23,8 @@ type NativePayload = Readonly<Record<string, unknown>>;
 export interface T3LiveVoiceNativeModule {
   startCall(options: Record<string, unknown>): Promise<void>;
   clearCallbacks?(): Promise<void>;
+  readonly callbackEnvironmentId?: string;
+  readonly callbackGrantUrl?: string;
   configureCallback?(input: Record<string, string>): Promise<void>;
   stopCall(): Promise<void>;
   setMuted(muted: boolean): void;
@@ -139,7 +141,7 @@ export async function configurePocketCallback(
 ): Promise<void> {
   const native = loadNativeModule();
   if (!native?.configureCallback) throw unavailable();
-  await native.configureCallback({
+  const input = {
     environmentId: thread.environmentId,
     threadId: thread.threadId,
     runId: thread.callbackRunId ?? "",
@@ -147,7 +149,16 @@ export async function configurePocketCallback(
     apiKey: settings.apiKey,
     model: settings.liveModel,
     voiceName: settings.voiceName,
-  });
+  };
+  if (trigger === "cancel" || !native.callbackGrantUrl) return native.configureCallback(input);
+  if (native.callbackEnvironmentId !== thread.environmentId) {
+    throw new Error("Callbacks are available for the paired Mini environment.");
+  }
+  const configure = native.configureCallback.bind(native);
+  const { authorizeCallback } = await import("../t3/authorizeCallback");
+  await authorizeCallback(thread.environmentId, native.callbackGrantUrl, (authorization, proof) =>
+    configure({ ...input, authorization, proof }),
+  );
 }
 
 export function isNativeLiveVoiceAvailable(): boolean {

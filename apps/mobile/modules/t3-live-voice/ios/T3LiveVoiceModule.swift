@@ -13,6 +13,10 @@ public final class T3LiveVoiceModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("T3LiveVoice")
+    Constants([
+      "callbackEnvironmentId": Bundle.main.object(forInfoDictionaryKey: "PocketCallbackEnvironmentID") as? String ?? "",
+      "callbackGrantUrl": PocketCallback.grantURL?.absoluteString ?? "",
+    ])
     Events(
       "phase",
       "userSpeechStarted",
