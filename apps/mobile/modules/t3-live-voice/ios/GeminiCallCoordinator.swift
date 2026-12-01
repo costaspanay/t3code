@@ -52,6 +52,11 @@ private final class LiveSocket: @unchecked Sendable {
   /// Set by any resumption update, so a `resumable: false` one (nil `pendingHandle`) is not
   /// mistaken for "no update yet" and the handle this socket resumed from is not restored.
   var receivedResumptionUpdate = false
+  var turnBoundary = MicrophoneTurnBoundary()
+  var replyExpectedSince: TimeInterval?
+  var lastReplyAt: TimeInterval = 0
+  var lastCaptureAt: TimeInterval = 0
+  var attemptedCaptureRecovery = false
   var audioSendsInFlight = 0
   /// Monotonic times (`systemUptime`) for liveness.
   var lastInboundAt: TimeInterval
@@ -275,6 +280,9 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       guard self.muted != muted else { return }
       self.muted = muted
       self.audio.setMuted(muted)
+      self.active?.turnBoundary = MicrophoneTurnBoundary()
+      self.active?.lastCaptureAt = ProcessInfo.processInfo.systemUptime
+      self.active?.replyExpectedSince = nil
       guard self.running, muted else { return }
       self.flushUserTurn()
       if let socket = self.attachedSocket { self.send(GeminiLiveCommand.audioStreamEnd, on: socket) }
@@ -721,6 +729,12 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   // swiftlint:disable:next cyclomatic_complexity
   private func handle(_ event: GeminiLiveServerEvent, socket: LiveSocket) {
     switch event {
+    case .audio, .outputTranscription, .functionCall:
+      socket.replyExpectedSince = nil
+      socket.lastReplyAt = ProcessInfo.processInfo.systemUptime
+    default: break
+    }
+    switch event {
     case .setupComplete:
       socket.ready = true
       attach(socket)
@@ -788,6 +802,12 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     }
     socket.attached = true
     socket.lastInboundAt = ProcessInfo.processInfo.systemUptime
+    socket.lastCaptureAt = ProcessInfo.processInfo.systemUptime
+    if !hasConnected, config?.outgoing == true {
+      let greeting = GeminiLiveCommand.clientContent("Open this call with a brief spoken hello. Then listen.", turnComplete: true)
+      send(greeting, on: socket)
+      socket.replyExpectedSince = ProcessInfo.processInfo.systemUptime
+    }
     hasConnected = true
     setConnectionPhase(.connected)
     if let completion = startCompletion {
@@ -1016,6 +1036,17 @@ final class GeminiCallCoordinator: @unchecked Sendable {
 
   private func checkLiveness(of socket: LiveSocket) {
     let now = ProcessInfo.processInfo.systemUptime
+    if !muted, !audioUnavailable {
+      if now - socket.lastCaptureAt > 6, !socket.attemptedCaptureRecovery {
+        socket.attemptedCaptureRecovery = true
+        scheduleAudioRecovery(force: true)
+        emit("liveVoiceError", ["message": "No microphone audio arrived. Reconnecting the microphone.", "fatal": false])
+      }
+      if let start = socket.replyExpectedSince, now - start >= 12 {
+        socket.replyExpectedSince = nil
+        emit("liveVoiceError", ["message": "Gemini has not replied. Try speaking again or select another Live model in Voice settings.", "fatal": false])
+      }
+    }
     if let sentAt = socket.pingSentAt, now - sentAt >= Self.pongTimeout {
       // A lost pong never calls back, so it is counted here.
       socket.pingSentAt = nil
@@ -1048,9 +1079,18 @@ final class GeminiCallCoordinator: @unchecked Sendable {
 
   private func forwardCapture(_ pcm: Data) {
     guard running, !muted, !audioUnavailable, let socket = attachedSocket else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    socket.lastCaptureAt = now
+    socket.attemptedCaptureRecovery = false
     // When the network stalls, drop microphone audio rather than queueing stale speech.
     guard socket.audioSendsInFlight < Self.maxAudioSendsInFlight else { return }
     send(GeminiLiveCommand.audio(pcm), on: socket, isAudio: true)
+    if socket.turnBoundary.endsTurn(pcm, silenceMs: config?.silenceDurationMs ?? 650) {
+      send(GeminiLiveCommand.audioStreamEnd, on: socket)
+      if now - socket.lastReplyAt > 2, !assistantSpeaking, socket.replyExpectedSince == nil {
+        socket.replyExpectedSince = now
+      }
+    }
   }
 
   /// Fragments of the previous utterance often land after the answer has started, so a

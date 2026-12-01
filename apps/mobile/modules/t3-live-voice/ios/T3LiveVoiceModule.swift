@@ -28,7 +28,7 @@ public final class T3LiveVoiceModule: Module {
     )
 
     AsyncFunction("startCall") { (options: [String: Any]) async throws in
-      try await self.coordinator.start(options)
+      try await self.coordinator.start(options.merging(["outgoing": true]) { _, new in new })
     }
 
     AsyncFunction("clearCallbacks") { () async in

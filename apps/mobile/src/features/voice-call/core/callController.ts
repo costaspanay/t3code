@@ -111,7 +111,7 @@ export class VoiceCallController {
   private snapshot: VoiceCallSnapshot = Object.freeze({
     phase: "idle",
     muted: false,
-    speaker: false,
+    speaker: true,
     route: null,
     assistantSpeaking: false,
     inputLevel: 0,
@@ -313,6 +313,7 @@ export class VoiceCallController {
         this.noteTranscript(session, "user", event.text, event.finished);
         return;
       case "outputTranscript":
+        if (this.snapshot.error && event.text.trim()) this.publish({ error: null });
         this.noteTranscript(session, "assistant", event.text, event.finished);
         return;
       case "toolCall":
@@ -353,8 +354,12 @@ export class VoiceCallController {
         });
         return;
       case "error":
-        if (event.fatal) void this.end(session, m(msg("The voice connection failed.")));
-        else this.publish({ error: m(msg("The voice connection reported a problem.")) });
+        if (event.fatal)
+          void this.end(session, event.message || m(msg("The voice connection failed.")));
+        else
+          this.publish({
+            error: event.message || m(msg("The voice connection reported a problem.")),
+          });
         return;
     }
   }

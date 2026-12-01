@@ -120,7 +120,7 @@ export function VoiceCallProvider(props: { readonly children: ReactNode }) {
     }
     // Failures come back as an ended snapshot with an error, which the overlay shows.
     setErrorDismissed(false);
-    setExpanded(false);
+    setExpanded(true);
     void controller.start(settings);
     holdCallAudioUntilStopped(lease, {
       getPhase: () => store.getSnapshot().phase,

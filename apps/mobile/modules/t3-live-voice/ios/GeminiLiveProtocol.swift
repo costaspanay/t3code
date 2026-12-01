@@ -23,6 +23,7 @@ struct GeminiLiveConfig: Sendable {
   let toolsJson: String
   let vadSensitivity: String
   let silenceDurationMs: Int
+  let outgoing: Bool
   let startMuted: Bool
 
   init(options: [String: Any]) throws {
@@ -38,6 +39,7 @@ struct GeminiLiveConfig: Sendable {
     // JS numbers arrive as NSNumber (usually Double), so read them loosely.
     let silence = (options["silenceDurationMs"] as? NSNumber)?.doubleValue ?? 600
     silenceDurationMs = Int(min(max(silence.isFinite ? silence : 600, 100), 5_000))
+    outgoing = (options["outgoing"] as? Bool) == true
     startMuted = (options["startMuted"] as? NSNumber)?.boolValue ?? false
     if apiKey.isEmpty { throw GeminiLiveConfigError.missing("apiKey") }
     if model.isEmpty { throw GeminiLiveConfigError.missing("model") }
@@ -152,6 +154,38 @@ enum GoAwayPolicy {
   static func forceSwapDelay(timeLeft: TimeInterval?) -> TimeInterval {
     guard let timeLeft, timeLeft.isFinite, timeLeft >= 0 else { return defaultGrace }
     return max(minimumGrace, timeLeft - margin)
+  }
+}
+
+/// Gemini's automatic detector can leave a spoken turn open on an otherwise healthy socket.
+struct MicrophoneTurnBoundary {
+  private var heardSpeech = false
+  private var quietSamples = 0
+
+  mutating func endsTurn(_ pcm: Data, silenceMs: Int) -> Bool {
+    let samples = pcm.count / 2
+    guard samples > 0 else { return false }
+    let energy = pcm.withUnsafeBytes { raw in
+      var total: Int64 = 0
+      for i in 0..<samples {
+        let value = Int64(raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
+        total += value * value
+      }
+      return total / Int64(samples)
+    }
+    // This only sends a flush. All audio, including quiet speech, still reaches server VAD.
+    if energy > 180 * 180 {
+      heardSpeech = true
+      quietSamples = 0
+    } else if heardSpeech {
+      quietSamples += samples
+      if quietSamples >= max(950, silenceMs + 250) * 16 {
+        heardSpeech = false
+        quietSamples = 0
+        return true
+      }
+    }
+    return false
   }
 }
 

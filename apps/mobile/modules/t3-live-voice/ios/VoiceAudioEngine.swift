@@ -94,10 +94,10 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
     let hardware = input.outputFormat(forBus: 0)
     guard hardware.sampleRate > 0, hardware.channelCount > 0 else { throw VoiceAudioEngineError.noInput }
-    guard
-      let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: hardware.sampleRate, channels: 1, interleaved: false),
-      let converter = AVAudioConverter(from: mono, to: captureFormat)
-    else { throw VoiceAudioEngineError.formatUnavailable }
+    guard let converter = AVAudioConverter(from: hardware, to: captureFormat) else {
+      throw VoiceAudioEngineError.formatUnavailable
+    }
+    converter.channelMap = [0]
 
     let player = AVAudioPlayerNode()
     let cuePlayer = AVAudioPlayerNode()
@@ -109,7 +109,7 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
     captureSampleRate = hardware.sampleRate
     input.installTap(onBus: 0, bufferSize: 1_024, format: hardware) { [weak self] buffer, _ in
-      self?.capture(buffer, mono: mono, converter: converter, tag: tag)
+      self?.capture(buffer, converter: converter, tag: tag)
     }
     player.installTap(onBus: 0, bufferSize: 1_024, format: playbackFormat) { [weak self] buffer, _ in
       self?.measureOutput(buffer)
@@ -293,28 +293,12 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
   // MARK: Capture
 
-  private func capture(_ buffer: AVAudioPCMBuffer, mono: AVAudioFormat, converter: AVAudioConverter, tag: Int) {
+  private func capture(_ buffer: AVAudioPCMBuffer, converter: AVAudioConverter, tag: Int) {
     let frames = Int(buffer.frameLength)
-    guard frames > 0,
-      buffer.format.sampleRate == mono.sampleRate,
-      let source = buffer.floatChannelData?[0],
-      let monoBuffer = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: AVAudioFrameCount(frames)),
-      let monoChannel = monoBuffer.floatChannelData?[0]
-    else { return }
-    // Voice processing can expose several channels; the first is the processed microphone.
-    monoChannel.update(from: source, count: frames)
-    monoBuffer.frameLength = AVAudioFrameCount(frames)
-
-    let level = Self.normalizedLevel(source, count: frames)
-    let isMuted = lock.withLock { () -> Bool in
-      inputLevel = max(level, inputLevel * 0.6)
-      return muted
-    }
-    guard !isMuted else { return }
-
-    let capacity = AVAudioFrameCount(Double(frames) * captureFormat.sampleRate / mono.sampleRate) + 64
+    guard frames > 0, buffer.format.sampleRate > 0 else { return }
+    let capacity = AVAudioFrameCount(Double(frames) * captureFormat.sampleRate / buffer.format.sampleRate) + 64
     guard let output = AVAudioPCMBuffer(pcmFormat: captureFormat, frameCapacity: capacity) else { return }
-    let supplied = InputOnce(monoBuffer)
+    let supplied = InputOnce(buffer)
     var error: NSError?
     let status = converter.convert(to: output, error: &error) { _, outStatus in
       guard let next = supplied.take() else {
@@ -325,9 +309,17 @@ final class VoiceAudioEngine: @unchecked Sendable {
       return next
     }
     guard status != .error, output.frameLength > 0, let samples = output.int16ChannelData?[0] else { return }
-    let bytes = Data(bytes: samples, count: Int(output.frameLength) * 2)
+    let count = Int(output.frameLength)
+    var power: Float = 0
+    for i in 0..<count {
+      let sample = Float(samples[i]) / 32768
+      power += sample * sample
+    }
+    let level = Self.normalizedPower(power / Float(count))
+    let bytes = Data(bytes: samples, count: count * 2)
 
     let chunks = lock.withLock { () -> [Data] in
+      inputLevel = max(level, inputLevel * 0.6)
       guard !muted else { return [] }
       pendingCapture.append(bytes)
       var chunks: [Data] = []
@@ -381,7 +373,11 @@ final class VoiceAudioEngine: @unchecked Sendable {
       let sample = samples[index]
       sum += sample * sample
     }
-    let rms = (sum / Float(count)).squareRoot()
+    return normalizedPower(sum / Float(count))
+  }
+
+  private static func normalizedPower(_ power: Float) -> Float {
+    let rms = power.squareRoot()
     guard rms > 0 else { return 0 }
     // Map -60 dBFS...0 dBFS onto 0...1, which tracks speech far better than linear RMS.
     let decibels = 20 * log10(rms)

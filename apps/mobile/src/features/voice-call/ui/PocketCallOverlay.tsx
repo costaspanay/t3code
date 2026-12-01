@@ -298,7 +298,7 @@ function PocketCallSheet() {
   const call = useVoiceCall();
   const { snapshot } = call;
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const status = pocketCallStatus(snapshot);
   const statusLabel = useStatusLabel(status);
   const routeLabel = useRouteLabel(snapshot);
@@ -309,163 +309,130 @@ function PocketCallSheet() {
   const headset =
     routeKind === "airpods" || routeKind === "bluetooth" || routeKind === "headphones";
   const onSpeaker = pocketCallOnSpeaker(snapshot);
-  const headerLabel = ended
-    ? statusLabel
-    : snapshot.phase === "connected"
-      ? gt("Live · {route}", { route: routeLabel })
-      : gt("{status} · {route}", { status: statusLabel, route: routeLabel });
   const minimize = () => call.setExpanded(false);
 
   return (
-    <>
-      <Animated.View entering={ENTERING} exiting={EXITING} className="absolute inset-0">
-        <Pressable
-          accessibilityLabel={gt("Minimize call")}
-          accessibilityRole="button"
-          className="flex-1 bg-backdrop"
-          onPress={minimize}
-        />
-      </Animated.View>
-      <Animated.View
-        entering={SHEET_ENTERING}
-        exiting={SHEET_EXITING}
-        className="absolute bottom-0 left-0 right-0 rounded-t-3xl border-continuous bg-sheet-solid shadow-lg shadow-black/20"
-        style={{
-          height: Math.min(height * 0.72, 640),
-          paddingBottom: Math.max(insets.bottom, 16),
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-        }}
-      >
-        <Pressable
-          accessibilityLabel={gt("Minimize call")}
-          accessibilityRole="button"
-          className="items-center pb-1 pt-2.5 active:opacity-70"
-          onPress={minimize}
-        >
-          <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
-        </Pressable>
-
-        <View className="flex-row items-center gap-3 px-5 pb-3 pt-1">
-          <View className="min-w-0 flex-1 flex-row items-center gap-2 self-start rounded-full bg-subtle px-3 py-1.5">
+    <Animated.View
+      entering={SHEET_ENTERING}
+      exiting={SHEET_EXITING}
+      className="absolute inset-0 bg-screen"
+      style={{
+        paddingTop: Math.max(insets.top, 16),
+        paddingBottom: Math.max(insets.bottom, 16),
+        paddingLeft: Math.max(insets.left, (width - 680) / 2),
+        paddingRight: Math.max(insets.right, (width - 680) / 2),
+      }}
+    >
+      <View className="flex-row items-center gap-3 px-5 py-4">
+        <View className="min-w-0 flex-1 gap-1">
+          <Text className="text-2xl font-t3-semibold text-foreground">{gt("Pocket Voice")}</Text>
+          <View className="flex-row items-center gap-2">
             <CallActivity status={status} store={call.store} />
-            <Text
-              numberOfLines={1}
-              className={cn(
-                "shrink text-sm font-t3-medium",
-                ended ? "text-danger-foreground" : "text-foreground",
-              )}
-            >
-              {headerLabel}
+            <Text className="shrink text-sm text-foreground-muted" numberOfLines={2}>
+              {snapshot.route && !ended
+                ? gt("{status} · {route}", { status: statusLabel, route: routeLabel })
+                : statusLabel}
             </Text>
           </View>
-          {duration ? (
-            <Text className="text-sm tabular-nums text-foreground-muted">{duration}</Text>
-          ) : null}
-          <RoundButton
-            icon="chevron.down"
-            label={gt("Minimize call")}
-            onPress={minimize}
-            size={34}
-          />
         </View>
-
-        {snapshot.activeDelegations.length > 0 ? (
-          <View className="mx-5 mb-3 gap-2 rounded-2xl bg-subtle px-4 py-3">
-            {snapshot.activeDelegations.map((delegation) => (
-              <View key={delegation.callId} className="flex-row items-center gap-3">
-                <AppActivityIndicator size="small" colorClassName="accent-primary-text" />
-                <Text numberOfLines={2} className="min-w-0 flex-1 text-sm text-foreground">
-                  {delegation.request}
-                </Text>
-              </View>
-            ))}
-          </View>
+        {duration ? (
+          <Text className="text-sm tabular-nums text-foreground-muted">{duration}</Text>
         ) : null}
+        <RoundButton icon="chevron.down" label={gt("Minimize call")} onPress={minimize} size={44} />
+      </View>
 
-        {snapshot.error ? (
-          <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-danger-border bg-danger px-4 py-3">
-            <SymbolView
-              name="exclamationmark.triangle"
-              size={16}
-              tintColorClassName="accent-danger-foreground"
-              type="monochrome"
-            />
-            <Text className="min-w-0 flex-1 text-sm text-danger-foreground">{snapshot.error}</Text>
-          </View>
-        ) : status === "reconnecting" ? (
-          <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-warning-border bg-warning px-4 py-3">
-            <AppActivityIndicator size="small" colorClassName="accent-warning-foreground" />
-            <Text className="min-w-0 flex-1 text-sm text-warning-foreground">
-              {gt("Connection dropped. Reconnecting to Gemini…")}
-            </Text>
-          </View>
-        ) : null}
+      {snapshot.activeDelegations.length > 0 ? (
+        <View className="mx-5 mb-3 gap-2 rounded-2xl bg-subtle px-4 py-3">
+          {snapshot.activeDelegations.map((delegation) => (
+            <View key={delegation.callId} className="flex-row items-center gap-3">
+              <AppActivityIndicator size="small" colorClassName="accent-primary-text" />
+              <Text numberOfLines={2} className="min-w-0 flex-1 text-sm text-foreground">
+                {delegation.request}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
 
-        <ScrollView
-          ref={scroll}
-          className="flex-1"
-          contentContainerClassName="gap-3 px-5 pb-4"
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
-        >
-          {snapshot.transcript.length === 0 ? (
-            <Text className="pt-6 text-center text-sm text-foreground-muted">
-              {status === "connecting"
-                ? gt("Connecting to Gemini Live…")
-                : gt("Live captions appear here as you talk.")}
-            </Text>
-          ) : (
-            snapshot.transcript.map((entry) => (
-              <View
-                key={entry.id}
-                className={cn(
-                  "max-w-[85%] rounded-2xl px-3.5 py-2.5",
-                  entry.role === "user" ? "self-end bg-primary" : "self-start bg-subtle",
-                )}
-              >
-                <Text
-                  textRole="body"
-                  className={cn(
-                    entry.role === "user" ? "text-primary-foreground" : "text-foreground",
-                    !entry.finished && "opacity-70",
-                  )}
-                >
-                  {entry.text}
-                </Text>
-              </View>
-            ))
-          )}
-        </ScrollView>
+      {snapshot.error ? (
+        <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-danger-border bg-danger px-4 py-3">
+          <SymbolView
+            name="exclamationmark.triangle"
+            size={16}
+            tintColorClassName="accent-danger-foreground"
+            type="monochrome"
+          />
+          <Text className="min-w-0 flex-1 text-sm text-danger-foreground">{snapshot.error}</Text>
+        </View>
+      ) : status === "reconnecting" ? (
+        <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-warning-border bg-warning px-4 py-3">
+          <AppActivityIndicator size="small" colorClassName="accent-warning-foreground" />
+          <Text className="min-w-0 flex-1 text-sm text-warning-foreground">
+            {gt("Connection dropped. Reconnecting to Gemini…")}
+          </Text>
+        </View>
+      ) : null}
 
-        {ended ? (
-          <View className="flex-row items-center justify-center gap-3 px-5 pt-3">
-            <RoundButton icon="xmark" label={gt("Close")} onPress={call.dismissError} size={56} />
-          </View>
+      <ScrollView
+        ref={scroll}
+        className="flex-1"
+        contentContainerClassName="grow justify-end gap-5 px-5 py-6"
+        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+      >
+        {snapshot.transcript.length === 0 ? (
+          <Text className="text-xl text-foreground-muted">
+            {status === "connecting"
+              ? gt("Connecting to Gemini Live…")
+              : ended
+                ? gt("Call ended")
+                : gt("Waiting for the first words…")}
+          </Text>
         ) : (
-          <View className="flex-row items-start justify-center gap-10 px-5 pt-3">
-            <DockButton
-              icon={snapshot.muted ? MUTED_ICON : "mic"}
-              label={snapshot.muted ? gt("Unmute") : gt("Mute")}
-              tone={snapshot.muted ? "active" : "default"}
-              onPress={call.toggleMute}
-            />
-            <DockButton
-              icon={onSpeaker ? ROUTE_ICONS.speaker : ROUTE_ICONS[headset ? routeKind : "phone"]}
-              label={
-                onSpeaker
-                  ? gt("Speaker", { $context: "audio output" })
-                  : headset || IS_PAD
-                    ? routeLabel
-                    : gt("Earpiece")
-              }
-              tone={onSpeaker ? "active" : "default"}
-              onPress={call.toggleSpeaker}
-            />
-            <DockButton icon={END_ICON} label={gt("End")} tone="danger" onPress={call.stopCall} />
-          </View>
+          snapshot.transcript.map((entry) => (
+            <View key={entry.id} className="gap-1">
+              <Text className="text-xs font-t3-medium text-foreground-muted">
+                {entry.role === "user" ? gt("You") : gt("Pocket Voice")}
+              </Text>
+              <Text
+                selectable
+                className={cn("text-xl leading-7 text-foreground", !entry.finished && "opacity-80")}
+              >
+                {entry.text}
+              </Text>
+            </View>
+          ))
         )}
-      </Animated.View>
-    </>
+      </ScrollView>
+
+      {ended ? (
+        <View className="flex-row items-center justify-center gap-6 px-5 pt-3">
+          <DockButton icon="mic" label={gt("Call again")} tone="active" onPress={call.startCall} />
+          <RoundButton icon="xmark" label={gt("Close")} onPress={call.dismissError} size={56} />
+        </View>
+      ) : (
+        <View className="flex-row items-start justify-center gap-10 px-5 pt-3">
+          <DockButton
+            icon={snapshot.muted ? MUTED_ICON : "mic"}
+            label={snapshot.muted ? gt("Unmute") : gt("Mute")}
+            tone={snapshot.muted ? "active" : "default"}
+            onPress={call.toggleMute}
+          />
+          <DockButton
+            icon={onSpeaker ? ROUTE_ICONS.speaker : ROUTE_ICONS[headset ? routeKind : "phone"]}
+            label={
+              onSpeaker
+                ? gt("Speaker", { $context: "audio output" })
+                : headset || IS_PAD
+                  ? routeLabel
+                  : gt("Earpiece")
+            }
+            tone={onSpeaker ? "active" : "default"}
+            onPress={call.toggleSpeaker}
+          />
+          <DockButton icon={END_ICON} label={gt("End")} tone="danger" onPress={call.stopCall} />
+        </View>
+      )}
+    </Animated.View>
   );
 }
 
