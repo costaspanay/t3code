@@ -31,7 +31,7 @@ gl.bindTexture(gl.TEXTURE_2D,texture);
 for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
 for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,filter,gl.NEAREST);
 gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,80,40);
-let state="connecting", input=0, output=0, muted=false, active=true, last=0, scheduled=0;
+let state="connecting", input=0, output=0, active=true, last=0, scheduled=0;
 const motion=matchMedia("(prefers-reduced-motion: reduce)");
 function schedule() {
   if (active && !document.hidden && !scheduled) scheduled=requestAnimationFrame(draw);
@@ -45,7 +45,7 @@ function draw(now) {
     canvas.width=canvas.height=side;
     gl.viewport(0,0,side,side);
   }
-  const uniforms=kernel.orbFrame(last?Math.min(0.05,(now-last)/1000):0,input,output,state,side,motion.matches,muted);
+  const uniforms=kernel.orbFrame(last?Math.min(0.05,(now-last)/1000):0,input,output,state,side);
   last=now;
   gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,80,40,gl.RGBA,gl.FLOAT,kernel.orbTexture());
   for (const [location, offset] of slots) gl.uniform4fv(location,uniforms,offset,4);
@@ -53,12 +53,14 @@ function draw(now) {
   if (!motion.matches) schedule();
 }
 window.updateOrb=(status,user,agent,visible,micMuted = status === "muted")=>{
-  muted=micMuted;state=status;input=user;output=agent;active=visible;
+  kernel.setOrbMuted(micMuted);state=status;input=micMuted?0:user;output=agent;active=visible;
   if (!active) last=0;
   schedule();
 };
 document.addEventListener("visibilitychange",()=>{last=0;schedule();});
-motion.addEventListener("change",schedule);
+function syncMotion() { kernel.setOrbReducedMotion(motion.matches); schedule(); }
+motion.addEventListener("change",syncMotion);
+syncMotion();
 new ResizeObserver(schedule).observe(canvas);
 canvas.addEventListener("webglcontextrestored",()=>location.reload());
 canvas.addEventListener("webglcontextlost",event=>event.preventDefault());

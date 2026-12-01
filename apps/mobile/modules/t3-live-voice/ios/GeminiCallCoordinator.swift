@@ -1328,6 +1328,11 @@ final class GeminiCallCoordinator: @unchecked Sendable {
         self.scheduleAudioRecovery(force: self.awaitingAudioRecovery)
       }
     }
+    wireInterruptions()
+    wireRouteAndResetEvents()
+  }
+
+  private func wireInterruptions() {
     audioSession.onInterruptionBegan = { [weak self] tag in
       guard let self else { return }
       self.queue.async {
@@ -1346,6 +1351,9 @@ final class GeminiCallCoordinator: @unchecked Sendable {
         self.scheduleAudioRecovery(force: true)
       }
     }
+  }
+
+  private func wireRouteAndResetEvents() {
     audioSession.onRouteChange = { [weak self] deviceChanged, tag in
       guard let self else { return }
       self.queue.async {

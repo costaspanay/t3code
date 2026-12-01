@@ -59,7 +59,7 @@ with TemporaryDirectory() as tmp:
             "-Xir-produce-klib-file",
             "-ir-output-dir",
             str(work / "lib"),
-            str(HERE / "Frame.kt"),
+            str(HERE / "ai/opencode/feature/voice/Frame.kt"),
             *map(str, work.glob("*.kt")),
         ],
         check=True,

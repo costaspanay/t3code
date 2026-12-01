@@ -3201,6 +3201,15 @@
         function _UInt___get_data__impl__f0vqqw($this) {
           return $this;
         }
+        function set_reducedMotion(_set____db54di) {
+          _init_properties_Frame_kt__u7ut8l();
+          reducedMotion = _set____db54di;
+        }
+        function get_reducedMotion() {
+          _init_properties_Frame_kt__u7ut8l();
+          return reducedMotion;
+        }
+        var reducedMotion;
         function get_sim() {
           _init_properties_Frame_kt__u7ut8l();
           return sim;
@@ -3236,9 +3245,8 @@
           return texture;
         }
         var texture;
-        function orbFrame(dt, input, output, status, side, still, muted) {
+        function orbFrame(dt, user, output, status, side) {
           _init_properties_Frame_kt__u7ut8l();
-          var user = muted ? 0.0 : input;
           var mode;
           switch (status) {
             case "connecting":
@@ -3261,8 +3269,7 @@
               mode = WispOrbState_listening_getInstance();
               break;
           }
-          get_sim().setMuted_t4q14k_k$(muted);
-          get_sim().step_mgdhfi_k$(dt, user, output, mode, still, get_tuning());
+          get_sim().step_mgdhfi_k$(dt, user, output, mode, get_reducedMotion(), get_tuning());
           var u = get_sim().frame_hd3o81_k$(
             get_tuning(),
             new WispOrbPlacement(
@@ -3319,10 +3326,19 @@
           _init_properties_Frame_kt__u7ut8l();
           return get_texture();
         }
+        function setOrbMuted(muted) {
+          _init_properties_Frame_kt__u7ut8l();
+          return get_sim().setMuted_t4q14k_k$(muted);
+        }
+        function setOrbReducedMotion(enabled) {
+          _init_properties_Frame_kt__u7ut8l();
+          set_reducedMotion(enabled);
+        }
         var properties_initialized_Frame_kt_5f18sd;
         function _init_properties_Frame_kt__u7ut8l() {
           if (!properties_initialized_Frame_kt_5f18sd) {
             properties_initialized_Frame_kt_5f18sd = true;
+            reducedMotion = false;
             sim = new WispOrbSim();
             tuning = new WispOrbTuning();
             count = imul(
@@ -8186,6 +8202,8 @@
             $ai$opencode$feature.voice || ($ai$opencode$feature.voice = {});
           $ai$opencode$feature$voice.orbFrame = orbFrame;
           $ai$opencode$feature$voice.orbTexture = orbTexture;
+          $ai$opencode$feature$voice.setOrbMuted = setOrbMuted;
+          $ai$opencode$feature$voice.setOrbReducedMotion = setOrbReducedMotion;
         }
         $jsExportAll$(_);
         //endregion
@@ -8254,7 +8272,6 @@ void main() {
       let state = "connecting",
         input = 0,
         output = 0,
-        muted = false,
         active = true,
         last = 0,
         scheduled = 0;
@@ -8280,8 +8297,6 @@ void main() {
           output,
           state,
           side,
-          motion.matches,
-          muted,
         );
         last = now;
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 80, 40, gl.RGBA, gl.FLOAT, kernel.orbTexture());
@@ -8290,9 +8305,9 @@ void main() {
         if (!motion.matches) schedule();
       }
       window.updateOrb = (status, user, agent, visible, micMuted = status === "muted") => {
-        muted = micMuted;
+        kernel.setOrbMuted(micMuted);
         state = status;
-        input = user;
+        input = micMuted ? 0 : user;
         output = agent;
         active = visible;
         if (!active) last = 0;
@@ -8302,7 +8317,12 @@ void main() {
         last = 0;
         schedule();
       });
-      motion.addEventListener("change", schedule);
+      function syncMotion() {
+        kernel.setOrbReducedMotion(motion.matches);
+        schedule();
+      }
+      motion.addEventListener("change", syncMotion);
+      syncMotion();
       new ResizeObserver(schedule).observe(canvas);
       canvas.addEventListener("webglcontextrestored", () => location.reload());
       canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());

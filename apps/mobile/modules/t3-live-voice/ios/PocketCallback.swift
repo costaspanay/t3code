@@ -63,9 +63,13 @@ private struct CallbackTicket: Codable {
 
 private final class CallbackTransport: NSObject, URLSessionTaskDelegate {
   static let shared = CallbackTransport()
-  func urlSession(_ session: URLSession, task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-    completionHandler: @escaping (URLRequest?) -> Void) {
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
     completionHandler(nil)
   }
 }
@@ -76,8 +80,7 @@ private enum CallbackError: LocalizedError {
 }
 
 final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
-  @unchecked Sendable
-{
+  @unchecked Sendable {
   static let shared = PocketCallback()
   static var grantURL: URL? {
     guard let raw = Bundle.main.object(forInfoDictionaryKey: "PocketCallbackURL") as? String,
@@ -142,8 +145,7 @@ final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate
     registry.desiredPushTypes = [.voIP]
     for (key, raw) in index {
       if let id = UUID(uuidString: raw), CallbackTicket.read(id) == nil,
-        UIApplication.shared.isProtectedDataAvailable
-      {
+        UIApplication.shared.isProtectedDataAvailable {
         CallbackTicket.remove(id)
         index.removeValue(forKey: key)
       }
@@ -167,8 +169,7 @@ final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate
   }
 
   private func post(_ ticket: CallbackTicket, _ action: String, _ fields: [String: String] = [:])
-    async throws -> [String: Any]
-  {
+    async throws -> [String: Any] {
     var request = URLRequest(url: ticket.server)
     request.httpMethod = "POST"
     request.timeoutInterval = 15
@@ -387,7 +388,9 @@ final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate
   }
 
   private func json(_ value: [String: Any]) throws -> String {
-    String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+    let data = try JSONSerialization.data(withJSONObject: value)
+    guard let string = String(data: data, encoding: .utf8) else { throw CallbackError.unavailable }
+    return string
   }
 
   private func event(_ ticket: CallbackTicket, name: String, body: [String: Any]) {
@@ -407,8 +410,7 @@ final class PocketCallback: NSObject, PKPushRegistryDelegate, CXProviderDelegate
         if tool == "read_thread" { result = try await post(ticket, "read") }
         if tool == "send_followup", let raw = body["argsJson"] as? String,
           let args = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: String],
-          let text = args["text"]
-        {
+          let text = args["text"] {
           result = try await post(ticket, "send", ["text": text, "toolId": callId])
         }
       } catch {}
