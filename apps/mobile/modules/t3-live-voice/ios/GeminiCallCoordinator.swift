@@ -52,9 +52,10 @@ private final class LiveSocket: @unchecked Sendable {
   /// Set by any resumption update, so a `resumable: false` one (nil `pendingHandle`) is not
   /// mistaken for "no update yet" and the handle this socket resumed from is not restored.
   var receivedResumptionUpdate = false
-  var turnBoundary = MicrophoneTurnBoundary()
+  var microphone: GeminiMicrophoneInput
+  var lastSignalAt: TimeInterval = 0
+  var recoveredSilentInput = false
   var replyExpectedSince: TimeInterval?
-  var lastReplyAt: TimeInterval = 0
   var lastCaptureAt: TimeInterval = 0
   var attemptedCaptureRecovery = false
   var audioSendsInFlight = 0
@@ -69,7 +70,8 @@ private final class LiveSocket: @unchecked Sendable {
 
   var resumed: Bool { resumedHandle != nil }
 
-  init(id: Int, task: URLSessionWebSocketTask, resumedHandle: String?, knownTurns: Int) {
+  init(id: Int, task: URLSessionWebSocketTask, resumedHandle: String?, knownTurns: Int, config: GeminiLiveConfig) {
+    microphone = GeminiMicrophoneInput(config: config)
     self.id = id
     self.task = task
     self.resumedHandle = resumedHandle
@@ -178,6 +180,29 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   }()
 
   private var epoch = 0
+  // Keep only counters for the most recent call. They distinguish local capture, transport and playback.
+  private var micBytes = 0
+  private var nonzeroPackets = 0
+  private var submittedTurns = 0
+  private var receivedAudioBytes = 0
+  private var playedBuffers = 0
+  private var receivedCaptions = 0
+  private var sessionReady = false
+  private var diagnosticRoute = "—"
+
+  func audioDiagnostics() -> String {
+    queue.sync {
+      ["Output route: " + diagnosticRoute,
+       "Gemini setup accepted: " + (sessionReady ? "yes" : "no"),
+       "Captured PCM bytes: " + String(micBytes),
+       "Non-silent microphone packets: " + String(nonzeroPackets),
+       "Completed speech turns submitted: " + String(submittedTurns),
+       "Caption events received: " + String(receivedCaptions),
+       "Reply PCM bytes received: " + String(receivedAudioBytes),
+       "Playback buffers completed: " + String(playedBuffers)].joined(separator: "\n")
+    }
+  }
+
   private var running = false
   private var config: GeminiLiveConfig?
   private var redactionSecret: String?
@@ -280,18 +305,21 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       guard self.muted != muted else { return }
       self.muted = muted
       self.audio.setMuted(muted)
-      self.active?.turnBoundary = MicrophoneTurnBoundary()
+      self.active?.lastSignalAt = ProcessInfo.processInfo.systemUptime
       self.active?.lastCaptureAt = ProcessInfo.processInfo.systemUptime
       self.active?.replyExpectedSince = nil
       guard self.running, muted else { return }
       self.flushUserTurn()
-      if let socket = self.attachedSocket { self.send(GeminiLiveCommand.audioStreamEnd, on: socket) }
+      if let socket = self.attachedSocket {
+        for message in socket.microphone.finish().messages { self.send(message, on: socket) }
+      }
       self.trySwap()
     }
   }
 
   func setSpeaker(_ enabled: Bool) {
     queue.async {
+      guard self.speaker != enabled else { return }
       self.speaker = enabled
       guard self.running else { return }
       self.audioSession.setSpeakerOverride(enabled)
@@ -329,10 +357,19 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     finishPendingAudioTeardown()
     epoch += 1
     let callEpoch = epoch
+    micBytes = 0
+    nonzeroPackets = 0
+    submittedTurns = 0
+    receivedAudioBytes = 0
+    playedBuffers = 0
+    receivedCaptions = 0
+    sessionReady = false
+    diagnosticRoute = "—"
     running = true
     self.config = config
     redactionSecret = config.apiKey
     startCompletion = completion
+    speaker = config.startSpeaker
     muted = config.startMuted
     setConnectionPhase(.connecting)
 
@@ -540,7 +577,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       id: nextSocketID,
       task: task,
       resumedHandle: handle,
-      knownTurns: handle == nil ? 0 : resumptionTurnMark
+      knownTurns: handle == nil ? 0 : resumptionTurnMark, config: config
     )
     nextSocketID += 1
     task.resume()
@@ -729,9 +766,10 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   // swiftlint:disable:next cyclomatic_complexity
   private func handle(_ event: GeminiLiveServerEvent, socket: LiveSocket) {
     switch event {
-    case .audio, .outputTranscription, .functionCall:
+    case .audio(let pcm) where pcm.count >= 4:
       socket.replyExpectedSince = nil
-      socket.lastReplyAt = ProcessInfo.processInfo.systemUptime
+    case .functionCall:
+      socket.replyExpectedSince = nil
     default: break
     }
     switch event {
@@ -750,11 +788,15 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       flushAssistantTurn()
       bargeIn()
     case .inputTranscription(let text, let finished):
+      receivedCaptions += 1
       handleInputTranscription(text, finished: finished)
     case .audio(let pcm):
+      receivedAudioBytes += pcm.count
+      guard pcm.count >= 4, !socket.microphone.speaking else { return }
       modelTurnActive = true
       if audio.enqueue(pcm) { playbackChanged(true) }
     case .outputTranscription(let text, let finished):
+      receivedCaptions += 1
       appendAssistantText(text)
       if finished { flushAssistantTurn() }
     case .modelText(let text):
@@ -801,8 +843,11 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       sendPending(item.id, on: socket)
     }
     socket.attached = true
+    sessionReady = true
+    diagnosticRoute = audioSession.currentRouteInfo().route
     socket.lastInboundAt = ProcessInfo.processInfo.systemUptime
     socket.lastCaptureAt = ProcessInfo.processInfo.systemUptime
+    socket.lastSignalAt = socket.lastCaptureAt
     if !hasConnected, config?.outgoing == true {
       let greeting = GeminiLiveCommand.clientContent("Open this call with a brief spoken hello. Then listen.", turnComplete: true)
       send(greeting, on: socket)
@@ -1008,6 +1053,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     let idle = !assistantSpeaking
       && !modelTurnActive
       && !userTurnOpen
+      && !active.microphone.speaking
       && !openToolCalls.values.contains { $0.socketID == active.id }
       && !activeHasControlInFlight
       && !answeredToolTurns.contains { $0.socketID == active.id }
@@ -1041,6 +1087,11 @@ final class GeminiCallCoordinator: @unchecked Sendable {
         socket.attemptedCaptureRecovery = true
         scheduleAudioRecovery(force: true)
         emit("liveVoiceError", ["message": "No microphone audio arrived. Reconnecting the microphone.", "fatal": false])
+      }
+      if now - socket.lastSignalAt > 5, !socket.recoveredSilentInput {
+        socket.recoveredSilentInput = true
+        audio.useUnprocessedInput()
+        scheduleAudioRecovery(force: true)
       }
       if let start = socket.replyExpectedSince, now - start >= 12 {
         socket.replyExpectedSince = nil
@@ -1082,14 +1133,23 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     let now = ProcessInfo.processInfo.systemUptime
     socket.lastCaptureAt = now
     socket.attemptedCaptureRecovery = false
-    // When the network stalls, drop microphone audio rather than queueing stale speech.
-    guard socket.audioSendsInFlight < Self.maxAudioSendsInFlight else { return }
-    send(GeminiLiveCommand.audio(pcm), on: socket, isAudio: true)
-    if socket.turnBoundary.endsTurn(pcm, silenceMs: config?.silenceDurationMs ?? 650) {
-      send(GeminiLiveCommand.audioStreamEnd, on: socket)
-      if now - socket.lastReplyAt > 2, !assistantSpeaking, socket.replyExpectedSince == nil {
-        socket.replyExpectedSince = now
-      }
+    micBytes += pcm.count
+    if pcm.contains(where: { $0 != 0 }) {
+      nonzeroPackets += 1
+      socket.lastSignalAt = now
+    }
+    // Only realtime packets can be dropped. Explicit turns are ordered and sent once.
+    guard socket.microphone.explicit || socket.audioSendsInFlight < Self.maxAudioSendsInFlight else { return }
+    let delivery = socket.microphone.consume(pcm)
+    if delivery.started {
+      if audio.flushPlaybackIfPlaying() { playbackChanged(false) }
+      announceUserSpeech()
+    }
+    for message in delivery.messages { send(message, on: socket, isAudio: true) }
+    if delivery.finished {
+      submittedTurns += 1
+      userSpeechAnnounced = false
+      socket.replyExpectedSince = now
     }
   }
 
@@ -1250,6 +1310,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       guard let self else { return }
       self.queue.async {
         guard self.epoch == tag, self.running else { return }
+        self.playedBuffers += 1
         if self.audio.bufferPlayed(generation: generation) { self.playbackChanged(false) }
       }
     }
@@ -1290,6 +1351,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       self.queue.async {
         guard self.epoch == tag, self.running else { return }
         if deviceChanged { self.audioSession.refreshForRoute() }
+        self.diagnosticRoute = self.audioSession.currentRouteInfo().route
         self.emit("routeChanged", self.audioSession.currentRouteInfo().dictionary)
         // A device arriving or leaving is the best moment to retry a rebuild that failed. It is not
         // charged to the retry budget; the timed retries still bound the wait.

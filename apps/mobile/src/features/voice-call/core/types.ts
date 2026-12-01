@@ -21,6 +21,7 @@ export interface LiveVoiceStartConfig {
   readonly vadSensitivity?: VadSensitivity;
   readonly silenceDurationMs?: number;
   readonly startMuted?: boolean;
+  readonly startSpeaker?: boolean;
 }
 
 export interface AudioRouteInfo {

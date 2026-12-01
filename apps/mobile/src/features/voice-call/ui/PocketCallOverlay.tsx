@@ -15,10 +15,6 @@ import Animated, {
   ReduceMotion,
   SlideInDown,
   SlideOutDown,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
@@ -27,6 +23,7 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
+import { GlassBackdrop } from "../../../components/ui/GlassBackdrop";
 import { CallOrb } from "./CallOrb";
 import { useVoiceCall } from "./voiceCallContext";
 import {
@@ -39,7 +36,6 @@ import {
   type PocketCallRouteKind,
   type PocketCallSnapshot,
   type PocketCallStatus,
-  type VoiceCallStore,
 } from "./voiceCallStore";
 
 const ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
@@ -117,61 +113,6 @@ function useCallDuration(snapshot: PocketCallSnapshot): string | null {
   return connectedAt === null ? null : formatCallDuration(now - connectedAt);
 }
 
-function useCallLevel(store: VoiceCallStore): SharedValue<number> {
-  const level = useSharedValue(0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- feeds native audio levels into the pulse animation without re-rendering
-  useEffect(
-    () =>
-      store.subscribeLevels((next) => {
-        level.set(withTiming(next, { duration: 120, reduceMotion: ReduceMotion.System }));
-      }),
-    [store, level],
-  );
-  return level;
-}
-
-function LevelBar(props: { readonly level: SharedValue<number>; readonly weight: number }) {
-  const { level, weight } = props;
-  const style = useAnimatedStyle(() => ({
-    transform: [{ scaleY: 0.25 + Math.min(1, level.get() * weight) * 0.75 }],
-  }));
-  return <Animated.View className="h-4 w-[3px] rounded-full bg-primary" style={style} />;
-}
-
-function CallActivity(props: {
-  readonly status: PocketCallStatus;
-  readonly store: VoiceCallStore;
-}) {
-  const level = useCallLevel(props.store);
-  if (props.status === "connecting" || props.status === "reconnecting") {
-    return <AppActivityIndicator size="small" colorClassName="accent-icon-muted" />;
-  }
-  if (props.status === "thinking") {
-    return <AppActivityIndicator size="small" colorClassName="accent-primary-text" />;
-  }
-  if (props.status === "ended") {
-    return (
-      <SymbolView
-        name="exclamationmark.triangle"
-        size={15}
-        tintColorClassName="accent-danger-foreground"
-        type="monochrome"
-      />
-    );
-  }
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      className={cn("flex-row items-center gap-[2px]", props.status === "muted" && "opacity-40")}
-    >
-      <LevelBar level={level} weight={1.6} />
-      <LevelBar level={level} weight={2.6} />
-      <LevelBar level={level} weight={1.2} />
-    </View>
-  );
-}
-
 function RoundButton(props: {
   readonly icon: AppSymbolName;
   readonly label: string;
@@ -230,22 +171,8 @@ function PocketCallPill() {
         accessibilityHint={gt("Shows call controls and live captions")}
         onPress={() => call.setExpanded(true)}
       >
-        <ReactiveOrb status={status} store={call.store} size={62} />
+        <CallOrb status={status} store={call.store} size={87} />
       </Pressable>
-    </Animated.View>
-  );
-}
-
-function ReactiveOrb(props: {
-  readonly status: PocketCallStatus;
-  readonly store: VoiceCallStore;
-  readonly size: number;
-}) {
-  const level = useCallLevel(props.store);
-  const style = useAnimatedStyle(() => ({ transform: [{ scale: 0.94 + 0.06 * level.get() }] }));
-  return (
-    <Animated.View pointerEvents="none" style={style}>
-      <CallOrb size={props.size} status={props.status} />
     </Animated.View>
   );
 }
@@ -291,7 +218,7 @@ function PocketCallSheet() {
         entering={SHEET_ENTERING}
         exiting={SHEET_EXITING}
         layout={LinearTransition.duration(200).reduceMotion(ReduceMotion.System)}
-        className="absolute overflow-hidden rounded-t-3xl border border-border bg-sheet-solid shadow-lg shadow-black/20"
+        className="absolute overflow-hidden rounded-t-3xl border border-border shadow-lg shadow-black/20"
         style={{
           height: panelHeight,
           bottom,
@@ -299,9 +226,10 @@ function PocketCallSheet() {
           right: side + insets.right,
           borderBottomLeftRadius: full ? 0 : 28,
           borderBottomRightRadius: full ? 0 : 28,
-          paddingBottom: full ? Math.max(14, insets.bottom) : 14,
+          paddingBottom: full ? Math.max(40, insets.bottom) : 14,
         }}
       >
+        <GlassBackdrop />
         <View
           accessible
           accessibilityRole="button"
@@ -319,7 +247,7 @@ function PocketCallSheet() {
             else setFull(!full);
           }}
         >
-          <View className="h-1.5 w-9 rounded-full bg-subtle-strong" />
+          <View className="h-[5px] w-9 rounded-full bg-subtle-strong" />
         </View>
         <View className="flex-row items-center gap-2 px-4">
           <View className="min-w-0 flex-1">
@@ -334,12 +262,11 @@ function PocketCallSheet() {
           <RoundButton icon="chevron.down" label={gt("Minimize call")} onPress={down} size={44} />
         </View>
         <View className="items-center gap-1 pb-1">
-          <ReactiveOrb status={status} store={call.store} size={orbSize} />
+          <CallOrb status={status} store={call.store} size={orbSize} />
           {full && snapshot.route ? (
             <Text className="text-xs text-foreground-muted">{routeLabel}</Text>
           ) : null}
           <View className="flex-row items-center gap-2">
-            <CallActivity status={status} store={call.store} />
             <Text className="text-sm font-t3-medium text-foreground-muted">{statusLabel}</Text>
           </View>
         </View>
@@ -412,6 +339,7 @@ function PocketCallSheet() {
         {ended ? (
           <View className="flex-row items-center justify-center gap-6 px-5 pt-3">
             <DockButton
+              size={full ? 62 : 54}
               icon="mic"
               label={gt("Call again")}
               tone="active"
@@ -422,12 +350,14 @@ function PocketCallSheet() {
         ) : (
           <View className="flex-row items-start justify-center gap-10 px-5 pt-3">
             <DockButton
+              size={full ? 62 : 54}
               icon={snapshot.muted ? MUTED_ICON : "mic"}
               label={snapshot.muted ? gt("Unmute") : gt("Mute")}
               tone={snapshot.muted ? "active" : "default"}
               onPress={call.toggleMute}
             />
             <DockButton
+              size={full ? 62 : 54}
               icon={onSpeaker ? ROUTE_ICONS.speaker : ROUTE_ICONS[headset ? routeKind : "phone"]}
               label={
                 onSpeaker
@@ -439,7 +369,13 @@ function PocketCallSheet() {
               tone={onSpeaker ? "active" : "default"}
               onPress={call.toggleSpeaker}
             />
-            <DockButton icon={END_ICON} label={gt("End")} tone="danger" onPress={call.stopCall} />
+            <DockButton
+              size={full ? 62 : 54}
+              icon={END_ICON}
+              label={gt("End")}
+              tone="danger"
+              onPress={call.stopCall}
+            />
           </View>
         )}
       </Animated.View>
@@ -448,6 +384,7 @@ function PocketCallSheet() {
 }
 
 function DockButton(props: {
+  readonly size: number;
   readonly icon: AppSymbolName;
   readonly label: string;
   readonly tone: "default" | "danger" | "active";
@@ -460,11 +397,8 @@ function DockButton(props: {
         label={props.label}
         tone={props.tone}
         onPress={props.onPress}
-        size={60}
+        size={props.size}
       />
-      <Text numberOfLines={1} className="text-xs text-foreground-muted">
-        {props.label}
-      </Text>
     </View>
   );
 }

@@ -68,6 +68,10 @@ public final class T3LiveVoiceModule: Module {
       self.coordinator.playCue(cue)
     }
 
+    Function("audioDiagnostics") { () -> String in
+      self.coordinator.audioDiagnostics()
+    }
+
     Function("getAudioRoute") { () -> [String: Any] in
       self.coordinator.currentRoute()
     }

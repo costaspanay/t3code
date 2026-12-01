@@ -194,6 +194,7 @@ export class VoiceCallController {
           vadSensitivity: session.settings.vadSensitivity,
           silenceDurationMs: session.settings.silenceDurationMs,
           startMuted: this.snapshot.muted,
+          startSpeaker: this.snapshot.speaker,
         });
         if (this.session !== session) return;
         const route = Object.freeze({ ...this.transport.getAudioRoute() });
@@ -206,6 +207,7 @@ export class VoiceCallController {
     });
     this.publish({
       phase: "connecting",
+      muted: false,
       threadTitle: undefined,
       error: null,
       assistantSpeaking: false,

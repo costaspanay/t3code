@@ -32,6 +32,7 @@ export interface T3LiveVoiceNativeModule {
   sendToolResponse(callId: string, name: string, resultJson: string, scheduling: string): void;
   injectContext(text: string, turnComplete: boolean): void;
   playCue(cue: string): void;
+  audioDiagnostics?(): string;
   getAudioRoute(): NativePayload;
   addListener(
     eventName: NativeEventName,
@@ -161,6 +162,10 @@ export async function configurePocketCallback(
   );
 }
 
+export function pocketAudioDiagnostics(): string | undefined {
+  return loadNativeModule()?.audioDiagnostics?.();
+}
+
 export function isNativeLiveVoiceAvailable(): boolean {
   return loadNativeModule() !== null;
 }
@@ -185,6 +190,7 @@ export function createNativeLiveVoiceTransport(
       if (config.vadSensitivity !== undefined) options.vadSensitivity = config.vadSensitivity;
       if (config.silenceDurationMs !== undefined)
         options.silenceDurationMs = config.silenceDurationMs;
+      if (config.startSpeaker !== undefined) options.startSpeaker = config.startSpeaker;
       if (config.startMuted !== undefined) options.startMuted = config.startMuted;
       await native.startCall(options);
     },

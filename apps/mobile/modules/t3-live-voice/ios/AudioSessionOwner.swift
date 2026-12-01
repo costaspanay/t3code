@@ -115,7 +115,7 @@ final class AudioSessionOwner: @unchecked Sendable {
   }
 
   private func configure() throws {
-    var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP, .allowBluetoothA2DP]
+    var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP]
     if speakerOverride && !currentRouteInfo().isHeadset {
       options.insert(.defaultToSpeaker)
     }

@@ -24,6 +24,7 @@ struct GeminiLiveConfig: Sendable {
   let vadSensitivity: String
   let silenceDurationMs: Int
   let outgoing: Bool
+  let startSpeaker: Bool
   let startMuted: Bool
 
   init(options: [String: Any]) throws {
@@ -40,6 +41,7 @@ struct GeminiLiveConfig: Sendable {
     let silence = (options["silenceDurationMs"] as? NSNumber)?.doubleValue ?? 600
     silenceDurationMs = Int(min(max(silence.isFinite ? silence : 600, 100), 5_000))
     outgoing = (options["outgoing"] as? Bool) == true
+    startSpeaker = (options["startSpeaker"] as? Bool) ?? outgoing
     startMuted = (options["startMuted"] as? NSNumber)?.boolValue ?? false
     if apiKey.isEmpty { throw GeminiLiveConfigError.missing("apiKey") }
     if model.isEmpty { throw GeminiLiveConfigError.missing("model") }
@@ -189,6 +191,86 @@ struct MicrophoneTurnBoundary {
   }
 }
 
+/// 3.8 Live can acknowledge realtime microphone packets without ever answering them.
+/// Submit each spoken turn once as ordered client content. Other models keep their realtime stream.
+struct GeminiMicrophoneInput {
+  struct Output {
+    var messages: [String] = []
+    var started = false
+    var finished = false
+  }
+
+  let explicit: Bool
+  private let silenceMs: Int
+  private let threshold: Int64
+  private var boundary = MicrophoneTurnBoundary()
+  private var prefix = Data()
+  private var speech = Data()
+  private var quietSamples = 0
+  private var voicedSamples = 0
+  private(set) var speaking = false
+
+  init(config: GeminiLiveConfig) {
+    explicit = config.modelResourceName == "models/gemini-3.8-live"
+    silenceMs = config.silenceDurationMs
+    threshold = config.vadSensitivity == "low" ? 180 : config.vadSensitivity == "high" ? 70 : 105
+  }
+
+  mutating func consume(_ pcm: Data) -> Output {
+    if !explicit {
+      let finished = boundary.endsTurn(pcm, silenceMs: silenceMs)
+      var result = Output(messages: [GeminiLiveCommand.audio(pcm)], finished: finished)
+      if finished { result.messages.append(GeminiLiveCommand.audioStreamEnd) }
+      return result
+    }
+    let samples = pcm.count / 2
+    guard samples > 0 else { return Output() }
+    let energy = pcm.withUnsafeBytes { raw in
+      (0..<samples).reduce(Int64(0)) { total, i in
+        let value = Int64(raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
+        return total + value * value
+      } / Int64(samples)
+    }
+    let voiced = energy > threshold * threshold
+    var result = Output()
+    if !speaking {
+      prefix.append(pcm)
+      // Keep 300 ms before onset, including consonants below the voice threshold.
+      if prefix.count > 9600 { prefix.removeFirst(prefix.count - 9600) }
+      voicedSamples = voiced ? voicedSamples + samples : 0
+      guard voicedSamples >= 1200 else { return result }
+      speech = prefix
+      prefix = Data()
+      speaking = true
+      result.started = true
+    } else {
+      speech.append(pcm)
+    }
+    quietSamples = voiced ? 0 : quietSamples + samples
+    if quietSamples >= max(400, silenceMs) * 16 {
+      result = finish()
+    } else if speech.count >= 256_000 {
+      result.messages.append(GeminiLiveCommand.spokenTurn(speech, complete: false))
+      speech = Data()
+    }
+    return result
+  }
+
+  mutating func finish() -> Output {
+    defer {
+      prefix = Data()
+      speech = Data()
+      voicedSamples = 0
+      quietSamples = 0
+      speaking = false
+      boundary = MicrophoneTurnBoundary()
+    }
+    if !explicit { return Output(messages: [GeminiLiveCommand.audioStreamEnd], finished: true) }
+    guard speaking else { return Output() }
+    return Output(messages: [GeminiLiveCommand.spokenTurn(speech, complete: true)], finished: true)
+  }
+}
+
 /// Client-to-server messages, encoded as UTF-8 JSON text frames.
 enum GeminiLiveCommand {
   static func setup(_ config: GeminiLiveConfig, resumptionHandle: String?) -> String {
@@ -240,6 +322,11 @@ enum GeminiLiveCommand {
     let scheduling = scheduling.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
     if !scheduling.isEmpty { response["scheduling"] = scheduling }
     return encode(["toolResponse": ["functionResponses": [response]]])
+  }
+
+  static func spokenTurn(_ pcm: Data, complete: Bool) -> String {
+    let parts = pcm.isEmpty ? [] : [["inlineData": ["mimeType": "audio/pcm;rate=16000", "data": pcm.base64EncodedString()]]]
+    return encode(["clientContent": ["turns": [["role": "user", "parts": parts]], "turnComplete": complete] as [String: Any]])
   }
 
   static func clientContent(_ text: String, turnComplete: Bool) -> String {

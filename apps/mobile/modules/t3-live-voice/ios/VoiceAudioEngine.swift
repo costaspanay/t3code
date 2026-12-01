@@ -37,6 +37,7 @@ final class VoiceAudioEngine: @unchecked Sendable {
   private(set) var isRunning = false
   private(set) var voiceProcessingEnabled = false
 
+  private var preferVoiceProcessing = true
   private var engine: AVAudioEngine?
   private var player: AVAudioPlayerNode?
   private var cuePlayer: AVAudioPlayerNode?
@@ -81,12 +82,13 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
   func start(tag: Int) throws {
     guard !isRunning else { return }
+    if self.tag != tag { preferVoiceProcessing = true }
     self.tag = tag
     let engine = AVAudioEngine()
     let input = engine.inputNode
     do {
-      try input.setVoiceProcessingEnabled(true)
-      voiceProcessingEnabled = true
+      if preferVoiceProcessing { try input.setVoiceProcessingEnabled(true) }
+      voiceProcessingEnabled = input.isVoiceProcessingEnabled
     } catch {
       // The simulator and some routes refuse voice processing; the call still works, with echo.
       voiceProcessingEnabled = false
@@ -97,7 +99,7 @@ final class VoiceAudioEngine: @unchecked Sendable {
     guard let converter = AVAudioConverter(from: hardware, to: captureFormat) else {
       throw VoiceAudioEngineError.formatUnavailable
     }
-    converter.channelMap = [0]
+    converter.downmix = true
 
     let player = AVAudioPlayerNode()
     let cuePlayer = AVAudioPlayerNode()
@@ -247,6 +249,14 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
   /// Barge-in: drops everything queued so the assistant stops within one IO cycle. Returns
   /// whether assistant audio was playing.
+  @discardableResult
+  func flushPlaybackIfPlaying() -> Bool {
+    guard scheduledBuffers > 0 else { return false }
+    return flushPlayback()
+  }
+
+  func useUnprocessedInput() { preferVoiceProcessing = false }
+
   @discardableResult
   func flushPlayback() -> Bool {
     let wasPlaying = resetPlaybackState()

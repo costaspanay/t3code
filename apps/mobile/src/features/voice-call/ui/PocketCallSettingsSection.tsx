@@ -20,6 +20,7 @@ import {
   voiceCallSettingsAtom,
   type VoiceCallPreferences,
 } from "../t3/voiceCallSecrets";
+import { pocketAudioDiagnostics } from "../native/nativeLiveVoiceClient";
 import { useVoiceCall } from "./voiceCallContext";
 import { pocketCallActive } from "./voiceCallStore";
 
@@ -335,6 +336,12 @@ export function PocketCallSettingsSection() {
           fullWidth
           disabled={!call.isAvailable || !call.isConfigured}
           onPress={call.startCall}
+        />
+        <Button
+          label={gt("Diagnostics")}
+          icon="stethoscope"
+          fullWidth
+          onPress={() => Dialog.alert(gt("Diagnostics"), pocketAudioDiagnostics())}
         />
       </RowBlock>
     </SettingsSection>

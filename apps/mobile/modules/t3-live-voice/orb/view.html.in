@@ -1,0 +1,66 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>*{margin:0}html,body,canvas{display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
+<body><canvas aria-hidden="true"></canvas><script>
+/* WISP_KERNEL */
+</script><script>
+"use strict";
+const kernel = wisp.ai.opencode.feature.voice;
+const canvas = document.querySelector("canvas");
+const gl = canvas.getContext("webgl2", {alpha:true, premultipliedAlpha:true, depth:false, stencil:false, antialias:false});
+function shader(type, source) {
+  const item = gl.createShader(type);
+  gl.shaderSource(item, source);
+  gl.compileShader(item);
+  if (!gl.getShaderParameter(item, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(item));
+  return item;
+}
+const program = gl.createProgram();
+gl.attachShader(program, shader(gl.VERTEX_SHADER, `#version 300 es
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`));
+gl.attachShader(program, shader(gl.FRAGMENT_SHADER, WISP_FRAGMENT));
+gl.linkProgram(program);
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);
+const slots = Object.entries(WISP_SLOTS).map(([name, index]) => [gl.getUniformLocation(program,name), index*4]);
+const texture = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D,texture);
+for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,filter,gl.NEAREST);
+gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,80,40);
+let state="connecting", input=0, output=0, muted=false, active=true, last=0, scheduled=0;
+const motion=matchMedia("(prefers-reduced-motion: reduce)");
+function schedule() {
+  if (active && !document.hidden && !scheduled) scheduled=requestAnimationFrame(draw);
+}
+function draw(now) {
+  scheduled=0;
+  if (!active || document.hidden) return;
+  if (!motion.matches && last && now-last<32) {schedule();return;}
+  const side=Math.max(1, Math.round(canvas.clientWidth*devicePixelRatio));
+  if (canvas.width!==side || canvas.height!==side) {
+    canvas.width=canvas.height=side;
+    gl.viewport(0,0,side,side);
+  }
+  const uniforms=kernel.orbFrame(last?Math.min(0.05,(now-last)/1000):0,input,output,state,side,motion.matches,muted);
+  last=now;
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,80,40,gl.RGBA,gl.FLOAT,kernel.orbTexture());
+  for (const [location, offset] of slots) gl.uniform4fv(location,uniforms,offset,4);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  if (!motion.matches) schedule();
+}
+window.updateOrb=(status,user,agent,visible,micMuted = status === "muted")=>{
+  muted=micMuted;state=status;input=user;output=agent;active=visible;
+  if (!active) last=0;
+  schedule();
+};
+document.addEventListener("visibilitychange",()=>{last=0;schedule();});
+motion.addEventListener("change",schedule);
+new ResizeObserver(schedule).observe(canvas);
+canvas.addEventListener("webglcontextrestored",()=>location.reload());
+canvas.addEventListener("webglcontextlost",event=>event.preventDefault());
+schedule();
+</script></body></html>

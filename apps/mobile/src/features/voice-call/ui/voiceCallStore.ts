@@ -46,6 +46,7 @@ export function createVoiceCallStore(source: SnapshotSource, now: () => number =
 
   return {
     getSnapshot: (): PocketCallSnapshot => snapshot,
+    getLevels: () => ({ inputLevel: raw.inputLevel, outputLevel: raw.outputLevel }),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
       return () => {
