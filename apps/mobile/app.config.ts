@@ -295,7 +295,10 @@ const config: ExpoConfig = {
       UIViewControllerBasedStatusBarAppearance: true,
       NSPhotoLibraryAddUsageDescription: "Allow T3 Code to save images to your photo library.",
       // System picture in picture needs background audio to start and survive outside the app.
-      UIBackgroundModes: ["audio"],
+      UIBackgroundModes: process.env.T3_POCKET_CALLBACK_URL ? ["audio", "voip"] : ["audio"],
+      ...(process.env.T3_POCKET_CALLBACK_URL
+        ? { PocketCallbackURL: process.env.T3_POCKET_CALLBACK_URL }
+        : {}),
       ITSAppUsesNonExemptEncryption: false,
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
       ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"

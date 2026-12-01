@@ -1,4 +1,8 @@
 {
   "platforms": ["apple"],
-  "apple": { "modules": ["T3LiveVoiceModule"], "podspecPath": "ios/T3LiveVoice.podspec" }
+  "apple": {
+    "modules": ["T3LiveVoiceModule"],
+    "podspecPath": "ios/T3LiveVoice.podspec",
+    "appDelegateSubscribers": ["PocketCallbackSubscriber"]
+  }
 }

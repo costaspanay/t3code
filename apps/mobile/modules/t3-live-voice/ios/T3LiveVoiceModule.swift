@@ -31,8 +31,17 @@ public final class T3LiveVoiceModule: Module {
       try await self.coordinator.start(options)
     }
 
+    AsyncFunction("clearCallbacks") { () async in
+      await MainActor.run { PocketCallback.shared.clearTickets() }
+    }
+
+    AsyncFunction("configureCallback") { (input: [String: String]) async throws in
+      try await PocketCallback.shared.configure(input)
+    }
+
     AsyncFunction("stopCall") { () async in
       await self.coordinator.stop()
+      await MainActor.run { PocketCallback.shared.releaseHeld() }
     }
 
     Function("setMuted") { (muted: Bool) in

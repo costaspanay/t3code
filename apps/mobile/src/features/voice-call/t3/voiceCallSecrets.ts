@@ -128,6 +128,8 @@ export function clearVoiceCallApiKey(
     } catch {
       throw new Error("Could not clear the Gemini API key.");
     }
+    const { clearPocketCallbacks } = await import("../native/nativeLiveVoiceClient");
+    await clearPocketCallbacks();
     registry.set(voiceCallApiKeyConfiguredAtom, false);
   });
 }

@@ -10,6 +10,7 @@ import { rootNavigationRef } from "../../../lib/rootNavigation";
 import { openSettings as openSettingsPage } from "../../settings/settings-navigation";
 import { VoiceCallController } from "../core/callController";
 import {
+  configurePocketCallback,
   createNativeLiveVoiceTransport,
   isNativeLiveVoiceAvailable,
 } from "../native/nativeLiveVoiceClient";
@@ -34,6 +35,7 @@ function sharedVoiceCall() {
   if (!shared) {
     const controller = new VoiceCallController({
       transport: createNativeLiveVoiceTransport(),
+      configureCallback: configurePocketCallback,
       workspace: createT3VoiceDelegatorWorkspace(),
     });
     shared = { controller, store: createVoiceCallStore(controller) };

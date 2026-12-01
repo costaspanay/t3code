@@ -14,8 +14,12 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   write: vi.fn(),
   remove: vi.fn(),
+  clearCallbacks: vi.fn(async () => {}),
 }));
 
+vi.mock("expo", () => ({
+  requireOptionalNativeModule: () => ({ clearCallbacks: mocks.clearCallbacks }),
+}));
 vi.mock("expo-secure-store", () => ({
   isAvailableAsync: mocks.available,
   getItemAsync: mocks.read,
@@ -66,6 +70,7 @@ it("serializes key and preference writes, and only exposes key presence to setti
       silenceDurationMs: 800,
     });
     await clearVoiceCallApiKey(registry);
+    expect(mocks.clearCallbacks).toHaveBeenCalledOnce();
     expect(registry.get(voiceCallApiKeyConfiguredAtom)).toBe(false);
     await expect(loadVoiceCallSettings(registry)).resolves.toMatchObject({
       apiKey: "",

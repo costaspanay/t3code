@@ -10,5 +10,5 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
   s.source_files = '*.swift'
-  s.frameworks = 'AVFoundation', 'AudioToolbox'
+  s.frameworks = 'AVFoundation', 'AudioToolbox', 'CallKit', 'PushKit', 'Security'
 end

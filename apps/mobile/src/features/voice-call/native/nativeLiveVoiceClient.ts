@@ -8,6 +8,8 @@ import type {
   LiveVoiceToolScheduling,
   LiveVoiceTransport,
   VoiceCallPhase,
+  T3ThreadSummary,
+  VoiceSettings,
 } from "../core/types";
 
 // `error` would collide with T3WebSocketModule's event of the same name, so native says `liveVoiceError`.
@@ -20,6 +22,8 @@ type NativePayload = Readonly<Record<string, unknown>>;
 /** The `T3LiveVoice` Expo module (`modules/t3-live-voice/ios/T3LiveVoiceModule.swift`). */
 export interface T3LiveVoiceNativeModule {
   startCall(options: Record<string, unknown>): Promise<void>;
+  clearCallbacks?(): Promise<void>;
+  configureCallback?(input: Record<string, string>): Promise<void>;
   stopCall(): Promise<void>;
   setMuted(muted: boolean): void;
   setSpeaker(enabled: boolean): void;
@@ -122,6 +126,28 @@ function loadNativeModule(): T3LiveVoiceNativeModule | null {
     cachedModule = requireOptionalNativeModule<T3LiveVoiceNativeModule>("T3LiveVoice") ?? null;
   }
   return cachedModule;
+}
+
+export async function clearPocketCallbacks(): Promise<void> {
+  await loadNativeModule()?.clearCallbacks?.();
+}
+
+export async function configurePocketCallback(
+  thread: T3ThreadSummary,
+  trigger: string,
+  settings: VoiceSettings,
+): Promise<void> {
+  const native = loadNativeModule();
+  if (!native?.configureCallback) throw unavailable();
+  await native.configureCallback({
+    environmentId: thread.environmentId,
+    threadId: thread.threadId,
+    runId: thread.callbackRunId ?? "",
+    trigger,
+    apiKey: settings.apiKey,
+    model: settings.liveModel,
+    voiceName: settings.voiceName,
+  });
 }
 
 export function isNativeLiveVoiceAvailable(): boolean {

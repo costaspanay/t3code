@@ -23,6 +23,7 @@ export interface GeminiDelegationInput {
   readonly model: string;
   readonly request: string;
   readonly intent?: string;
+  readonly configureCallback?: (thread: T3ThreadSummary, trigger: string) => Promise<void>;
   readonly viewedThread: T3ThreadSummary | null;
   readonly conversationTail?: string;
   readonly signal?: AbortSignal;
@@ -71,6 +72,7 @@ const MUTATIONS = new Set([
   "answer_request",
   "switch_model",
   "open_thread",
+  "set_callback",
 ]);
 const apiFailure = () =>
   m(msg("I couldn't confirm that in T3 Code. Check the thread before trying again."));
@@ -484,6 +486,26 @@ export class GeminiDelegator {
             ...signalArgs,
           ),
         };
+      case "set_callback": {
+        const trigger = required(args.trigger);
+        if (
+          !["finished", "attention", "either", "cancel"].includes(trigger) ||
+          !input.configureCallback
+        ) {
+          return { ok: false, result: {}, spokenReceipt: apiFailure() };
+        }
+        const { summary } = await workspace.readThread({ ...thread, limit: 1 }, ...signalArgs);
+        abortIfNeeded(input.signal);
+        await input.configureCallback(summary, trigger);
+        return mutationReceipt(
+          summary,
+          true,
+          { trigger },
+          trigger === "cancel"
+            ? m(msg("Cancelled the callback for {title}.", { title: summary.title }))
+            : m(msg("Scheduled a Pocket Voice callback for {title}.", { title: summary.title })),
+        );
+      }
       case "read_thread": {
         touchTarget();
         const result = await workspace.readThread(

@@ -5830,6 +5830,8 @@
   "796bcad4ac5ef4c2": "The request is missing a required detail.",
   "0798be5098f6da61": "Provide one answer or list of selections for each question.",
   "f5077c7bd0ab0381": "I didn't confirm an action in T3 Code. Could you clarify what you'd like me to do?",
+  "a9ec5e3cf636d17d": "Cancelled the callback for {title}.",
+  "f9ff45ab6b7193c9": "Scheduled a Pocket Voice callback for {title}.",
   "778628bc5270e74a": "T3 accepted the new thread {title} in {project}.",
   "5a3362e7ca4bd6ae": "T3 accepted your message for {thread}.",
   "4d72b2fcda7bab35": "T3 accepted the interrupt for {thread}.",

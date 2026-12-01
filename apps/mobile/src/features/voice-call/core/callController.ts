@@ -17,6 +17,7 @@ import type {
   LiveVoiceNativeEvent,
   LiveVoiceTransport,
   T3ThreadRef,
+  T3ThreadSummary,
   VoiceCallSnapshot,
   VoiceDelegatorWorkspace,
   VoiceSettings,
@@ -28,6 +29,11 @@ export interface VoiceCallControllerOptions {
   readonly workspace: VoiceDelegatorWorkspace;
   readonly fetch?: typeof globalThis.fetch;
   readonly summaryModel?: string;
+  readonly configureCallback?: (
+    thread: T3ThreadSummary,
+    trigger: string,
+    settings: VoiceSettings,
+  ) => Promise<void>;
   readonly quietGate?: QuietGateOptions;
   readonly replyWatch?: ReplyWatchOptions;
 }
@@ -383,6 +389,7 @@ export class VoiceCallController {
       spokenSummary: m(msg("I didn't catch that. Could you repeat it?")),
       ok: false,
     };
+    const configureCallback = this.options.configureCallback;
     if (args) {
       this.publishDelegations(session);
       if (this.session !== session || delegation.abort.signal.aborted) return;
@@ -393,6 +400,12 @@ export class VoiceCallController {
           apiKey: session.settings.apiKey,
           model: session.settings.delegatorModel,
           viewedThread: this.workspace.getViewedThread(),
+          ...(configureCallback
+            ? {
+                configureCallback: (thread: T3ThreadSummary, trigger: string) =>
+                  configureCallback(thread, trigger, session.settings),
+              }
+            : {}),
           conversationTail: this.conversationTail(),
           signal: delegation.abort.signal,
           onThreadTouched: (thread) => {

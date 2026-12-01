@@ -1067,9 +1067,19 @@ export function createT3VoiceDelegatorWorkspace(
           : recent;
       const pending = summarizeRequests(derivePendingThreadRequests(projection));
       const shell = lookupThread(ref);
-      const summary = shell ? summarizeThread(shell) : projectionContext(ref, projection).summary;
+      const context = shell
+        ? {
+            summary: summarizeThread(shell),
+            baselineRunId: shell.runtime?.activeRunId ?? shell.latestRun?.runId,
+          }
+        : projectionContext(ref, projection);
+      const summary = context.summary;
       return {
-        summary: { ...summary, pendingRequestCount: pending.length },
+        summary: {
+          ...summary,
+          ...(context.baselineRunId ? { callbackRunId: context.baselineRunId } : {}),
+          pendingRequestCount: pending.length,
+        },
         pendingRequests: pending,
         hasMoreHistory: state.history.hasMoreHistory || messages.length > limit,
         messages: excerpts.map((message) => ({

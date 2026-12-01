@@ -1,0 +1,9 @@
+# Pocket Voice callbacks
+
+Ask Pocket Voice to call when a specific T3 run finishes, needs input, or whichever happens first. The request lasts one day. Say “cancel the callback for this thread” to withdraw it. End the outgoing call to release the watch. If the phone loses its connection, the Mac releases it after 90 seconds without a heartbeat.
+
+The companion runs independently of T3 Desktop. It reads the environment ID and opens the T3 projection database read-only. It stores watches separately. Apple receives an opaque call UUID. After Answer, the phone fetches the reason over private HTTPS. The incoming Gemini conversation can read the result and send an explicitly requested follow-up to the same thread through the installed T3 CLI. Review approvals and pending forms in T3. The iPhone stores a per-callback Gemini credential in device-only Keychain storage accessible after first unlock so a cold launch can answer with the screen locked.
+
+Run service.py with Python 3 on the paired Mac. Set POCKET_OWNER to the allowed Tailscale login and POCKET_VOIP_TOPIC to the app's VoIP topic. POCKET_DATA defaults to ~/.local/share/pocket-voice-callbacks and must contain voip-provider.pem and provider.key readable only by the service owner. POCKET_T3_HOME defaults to ~/.t3. Publish only the loopback listener (POCKET_PORT, default 37891) via private Tailscale Serve. The proxy must strip client-supplied identity headers and authenticate the owner. Other users on the Mac with loopback access are within the trust boundary. Set T3_POCKET_CALLBACK_URL to that private HTTPS /callback URL during Expo prebuild. Keep the private key on the sender.
+
+Run the repeatable service scenario with `python3 scenario.py`. It uses an isolated T3 fixture and a simulated APNs gateway. A production lock-screen check additionally requires the signed app, the phone's private network connection, a prior microphone grant, and a live PushKit registration.

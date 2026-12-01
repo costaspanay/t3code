@@ -70,6 +70,7 @@ export interface T3ThreadRef {
 }
 
 export interface T3ThreadSummary extends T3ThreadRef {
+  readonly callbackRunId?: string;
   readonly environmentLabel: string;
   readonly title: string;
   readonly projectId: string;
