@@ -168,6 +168,7 @@ export class VoiceCallController {
       if (this.session !== session) return;
       try {
         const viewedThread = this.workspace.getViewedThread();
+        this.publish({ threadTitle: viewedThread?.title });
         if (viewedThread) session.watch.touch(viewedThread);
         const unsubNative = this.transport.subscribe((event) => {
           if (this.session === session && session.nativeStarted) this.onNative(session, event);
@@ -205,6 +206,7 @@ export class VoiceCallController {
     });
     this.publish({
       phase: "connecting",
+      threadTitle: undefined,
       error: null,
       assistantSpeaking: false,
       inputLevel: 0,

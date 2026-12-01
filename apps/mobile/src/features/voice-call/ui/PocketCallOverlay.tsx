@@ -11,6 +11,7 @@ import {
 import Animated, {
   FadeIn,
   FadeOut,
+  LinearTransition,
   ReduceMotion,
   SlideInDown,
   SlideOutDown,
@@ -26,6 +27,7 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
+import { CallOrb } from "./CallOrb";
 import { useVoiceCall } from "./voiceCallContext";
 import {
   formatCallDuration,
@@ -40,10 +42,6 @@ import {
   type VoiceCallStore,
 } from "./voiceCallStore";
 
-// The dictation pill sits at the same right edge; the call pill stacks above it.
-const PILL_HEIGHT = 40;
-const DICTATION_PILL_CLEARANCE = 36 + 12;
-const IOS_BOTTOM_CHROME_CLEARANCE = 64;
 const ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 const EXITING = FadeOut.duration(140).reduceMotion(ReduceMotion.System);
 const SHEET_ENTERING = SlideInDown.duration(260).reduceMotion(ReduceMotion.System);
@@ -216,79 +214,38 @@ function RoundButton(props: {
 function PocketCallPill() {
   const gt = useGT();
   const call = useVoiceCall();
-  const { snapshot } = call;
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const status = pocketCallStatus(snapshot);
-  const statusLabel = useStatusLabel(status);
-  const duration = useCallDuration(snapshot);
-  const ended = status === "ended";
-  const bottom =
-    Math.max(insets.bottom, 12) + IOS_BOTTOM_CHROME_CLEARANCE + DICTATION_PILL_CLEARANCE;
-
+  const status = pocketCallStatus(call.snapshot);
+  const label = useStatusLabel(status);
   return (
     <Animated.View
       entering={ENTERING}
       exiting={EXITING}
-      className="absolute flex-row items-center gap-2 rounded-l-full border border-r-0 border-border bg-card pl-1.5 pr-2 shadow-md shadow-black/10"
-      style={{
-        bottom,
-        right: insets.right,
-        height: PILL_HEIGHT,
-        maxWidth: width - insets.left - insets.right - 32,
-      }}
+      className="absolute"
+      style={{ right: insets.right + 16, bottom: Math.max(insets.bottom, 12) + 100 }}
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={
-          ended
-            ? (snapshot.error ?? statusLabel)
-            : gt("Pocket call, {status}", { status: statusLabel })
-        }
+        accessibilityLabel={gt("Pocket call, {status}", { status: label })}
         accessibilityHint={gt("Shows call controls and live captions")}
-        className="min-w-0 shrink flex-row items-center gap-2 self-stretch pl-1.5 active:opacity-70"
         onPress={() => call.setExpanded(true)}
       >
-        <CallActivity status={status} store={call.store} />
-        <Text
-          numberOfLines={1}
-          className={cn(
-            "shrink text-xs font-t3-medium",
-            ended ? "text-danger-foreground" : "text-foreground",
-          )}
-        >
-          {ended ? (snapshot.error ?? statusLabel) : statusLabel}
-        </Text>
-        {duration ? (
-          <Text className="text-xs tabular-nums text-foreground-muted">{duration}</Text>
-        ) : null}
-        {ended ? null : (
-          <SymbolView
-            name={ROUTE_ICONS[pocketCallRouteKind(snapshot.route)]}
-            size={14}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-        )}
+        <ReactiveOrb status={status} store={call.store} size={62} />
       </Pressable>
-      {ended ? (
-        <RoundButton icon="xmark" label={gt("Dismiss")} onPress={call.dismissError} />
-      ) : (
-        <>
-          <RoundButton
-            icon={snapshot.muted ? MUTED_ICON : "mic"}
-            label={snapshot.muted ? gt("Unmute") : gt("Mute")}
-            tone={snapshot.muted ? "active" : "default"}
-            onPress={call.toggleMute}
-          />
-          <RoundButton
-            icon={END_ICON}
-            label={gt("End call")}
-            tone="danger"
-            onPress={call.stopCall}
-          />
-        </>
-      )}
+    </Animated.View>
+  );
+}
+
+function ReactiveOrb(props: {
+  readonly status: PocketCallStatus;
+  readonly store: VoiceCallStore;
+  readonly size: number;
+}) {
+  const level = useCallLevel(props.store);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: 0.94 + 0.06 * level.get() }] }));
+  return (
+    <Animated.View pointerEvents="none" style={style}>
+      <CallOrb size={props.size} status={props.status} />
     </Animated.View>
   );
 }
@@ -298,7 +255,9 @@ function PocketCallSheet() {
   const call = useVoiceCall();
   const { snapshot } = call;
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const [full, setFull] = useState(false);
+  const handleY = useRef(0);
   const status = pocketCallStatus(snapshot);
   const statusLabel = useStatusLabel(status);
   const routeLabel = useRouteLabel(snapshot);
@@ -311,128 +270,180 @@ function PocketCallSheet() {
   const onSpeaker = pocketCallOnSpeaker(snapshot);
   const minimize = () => call.setExpanded(false);
 
+  const down = () => (full ? setFull(false) : minimize());
+  const bottom = full ? 0 : Math.max(insets.bottom, 12);
+  const available = height - Math.max(insets.top + 8, 70) - bottom;
+  const panelHeight = full ? available : Math.min(560, available);
+  const side = full ? 0 : Math.max(12, (width - 416) / 2);
+  const orbSize = Math.min(
+    full ? 152 : 192,
+    Math.max(36, panelHeight - (snapshot.error ? 380 : 320)),
+  );
   return (
-    <Animated.View
-      entering={SHEET_ENTERING}
-      exiting={SHEET_EXITING}
-      className="absolute inset-0 bg-screen"
-      style={{
-        paddingTop: Math.max(insets.top, 16),
-        paddingBottom: Math.max(insets.bottom, 16),
-        paddingLeft: Math.max(insets.left, (width - 680) / 2),
-        paddingRight: Math.max(insets.right, (width - 680) / 2),
-      }}
-    >
-      <View className="flex-row items-center gap-3 px-5 py-4">
-        <View className="min-w-0 flex-1 gap-1">
-          <Text className="text-2xl font-t3-semibold text-foreground">{gt("Pocket Voice")}</Text>
-          <View className="flex-row items-center gap-2">
-            <CallActivity status={status} store={call.store} />
-            <Text className="shrink text-sm text-foreground-muted" numberOfLines={2}>
-              {snapshot.route && !ended
-                ? gt("{status} · {route}", { status: statusLabel, route: routeLabel })
-                : statusLabel}
+    <>
+      <Pressable
+        className={cn("absolute inset-0", full && "bg-backdrop")}
+        accessibilityLabel={gt("Minimize call")}
+        accessibilityRole="button"
+        onPress={down}
+      />
+      <Animated.View
+        entering={SHEET_ENTERING}
+        exiting={SHEET_EXITING}
+        layout={LinearTransition.duration(200).reduceMotion(ReduceMotion.System)}
+        className="absolute overflow-hidden rounded-t-3xl border border-border bg-sheet-solid shadow-lg shadow-black/20"
+        style={{
+          height: panelHeight,
+          bottom,
+          left: side + insets.left,
+          right: side + insets.right,
+          borderBottomLeftRadius: full ? 0 : 28,
+          borderBottomRightRadius: full ? 0 : 28,
+          paddingBottom: full ? Math.max(14, insets.bottom) : 14,
+        }}
+      >
+        <View
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={full ? gt("Minimize call") : gt("Expand call")}
+          onAccessibilityTap={() => setFull(!full)}
+          className="h-5 items-center justify-center"
+          onStartShouldSetResponder={() => true}
+          onResponderGrant={(event) => {
+            handleY.current = event.nativeEvent.pageY;
+          }}
+          onResponderRelease={(event) => {
+            const dy = event.nativeEvent.pageY - handleY.current;
+            if (dy > 22) down();
+            else if (dy < -22) setFull(true);
+            else setFull(!full);
+          }}
+        >
+          <View className="h-1.5 w-9 rounded-full bg-subtle-strong" />
+        </View>
+        <View className="flex-row items-center gap-2 px-4">
+          <View className="min-w-0 flex-1">
+            <Text className="text-xs text-foreground-muted">{gt("Talking in")}</Text>
+            <Text numberOfLines={1} className="text-lg font-t3-semibold text-foreground">
+              {snapshot.threadTitle ?? gt("Pocket Voice")}
             </Text>
           </View>
+          {duration ? (
+            <Text className="text-sm tabular-nums text-foreground-muted">{duration}</Text>
+          ) : null}
+          <RoundButton icon="chevron.down" label={gt("Minimize call")} onPress={down} size={44} />
         </View>
-        {duration ? (
-          <Text className="text-sm tabular-nums text-foreground-muted">{duration}</Text>
+        <View className="items-center gap-1 pb-1">
+          <ReactiveOrb status={status} store={call.store} size={orbSize} />
+          {full && snapshot.route ? (
+            <Text className="text-xs text-foreground-muted">{routeLabel}</Text>
+          ) : null}
+          <View className="flex-row items-center gap-2">
+            <CallActivity status={status} store={call.store} />
+            <Text className="text-sm font-t3-medium text-foreground-muted">{statusLabel}</Text>
+          </View>
+        </View>
+        {snapshot.activeDelegations.length > 0 ? (
+          <View className="mx-5 mb-3 gap-2 rounded-2xl bg-subtle px-4 py-3">
+            {snapshot.activeDelegations.map((delegation) => (
+              <View key={delegation.callId} className="flex-row items-center gap-3">
+                <AppActivityIndicator size="small" colorClassName="accent-primary-text" />
+                <Text numberOfLines={2} className="min-w-0 flex-1 text-sm text-foreground">
+                  {delegation.request}
+                </Text>
+              </View>
+            ))}
+          </View>
         ) : null}
-        <RoundButton icon="chevron.down" label={gt("Minimize call")} onPress={minimize} size={44} />
-      </View>
 
-      {snapshot.activeDelegations.length > 0 ? (
-        <View className="mx-5 mb-3 gap-2 rounded-2xl bg-subtle px-4 py-3">
-          {snapshot.activeDelegations.map((delegation) => (
-            <View key={delegation.callId} className="flex-row items-center gap-3">
-              <AppActivityIndicator size="small" colorClassName="accent-primary-text" />
-              <Text numberOfLines={2} className="min-w-0 flex-1 text-sm text-foreground">
-                {delegation.request}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+        {snapshot.error ? (
+          <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-danger-border bg-danger px-4 py-3">
+            <SymbolView
+              name="exclamationmark.triangle"
+              size={16}
+              tintColorClassName="accent-danger-foreground"
+              type="monochrome"
+            />
+            <Text className="min-w-0 flex-1 text-sm text-danger-foreground">{snapshot.error}</Text>
+          </View>
+        ) : status === "reconnecting" ? (
+          <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-warning-border bg-warning px-4 py-3">
+            <AppActivityIndicator size="small" colorClassName="accent-warning-foreground" />
+            <Text className="min-w-0 flex-1 text-sm text-warning-foreground">
+              {gt("Connection dropped. Reconnecting to Gemini…")}
+            </Text>
+          </View>
+        ) : null}
 
-      {snapshot.error ? (
-        <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-danger-border bg-danger px-4 py-3">
-          <SymbolView
-            name="exclamationmark.triangle"
-            size={16}
-            tintColorClassName="accent-danger-foreground"
-            type="monochrome"
-          />
-          <Text className="min-w-0 flex-1 text-sm text-danger-foreground">{snapshot.error}</Text>
-        </View>
-      ) : status === "reconnecting" ? (
-        <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-warning-border bg-warning px-4 py-3">
-          <AppActivityIndicator size="small" colorClassName="accent-warning-foreground" />
-          <Text className="min-w-0 flex-1 text-sm text-warning-foreground">
-            {gt("Connection dropped. Reconnecting to Gemini…")}
-          </Text>
-        </View>
-      ) : null}
+        <ScrollView
+          ref={scroll}
+          className="flex-1"
+          contentContainerClassName="grow justify-end gap-2 px-6 py-2"
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+        >
+          {snapshot.transcript.length === 0 ? (
+            <Text className="text-xl text-foreground-muted">
+              {status === "connecting"
+                ? gt("Connecting to Gemini Live…")
+                : ended
+                  ? gt("Call ended")
+                  : gt("Say something to your session.")}
+            </Text>
+          ) : (
+            snapshot.transcript.slice(-16).map((entry) => (
+              <View key={entry.id} className="gap-1">
+                {entry.role === "user" ? (
+                  <Text className="text-xs font-t3-medium text-foreground-muted">{gt("You")}</Text>
+                ) : null}
+                <Text
+                  selectable
+                  className={cn(
+                    "text-base leading-6 text-foreground",
+                    !entry.finished && "opacity-80",
+                  )}
+                >
+                  {entry.text}
+                </Text>
+              </View>
+            ))
+          )}
+        </ScrollView>
 
-      <ScrollView
-        ref={scroll}
-        className="flex-1"
-        contentContainerClassName="grow justify-end gap-5 px-5 py-6"
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
-      >
-        {snapshot.transcript.length === 0 ? (
-          <Text className="text-xl text-foreground-muted">
-            {status === "connecting"
-              ? gt("Connecting to Gemini Live…")
-              : ended
-                ? gt("Call ended")
-                : gt("Waiting for the first words…")}
-          </Text>
+        {ended ? (
+          <View className="flex-row items-center justify-center gap-6 px-5 pt-3">
+            <DockButton
+              icon="mic"
+              label={gt("Call again")}
+              tone="active"
+              onPress={call.startCall}
+            />
+            <RoundButton icon="xmark" label={gt("Close")} onPress={call.dismissError} size={56} />
+          </View>
         ) : (
-          snapshot.transcript.map((entry) => (
-            <View key={entry.id} className="gap-1">
-              <Text className="text-xs font-t3-medium text-foreground-muted">
-                {entry.role === "user" ? gt("You") : gt("Pocket Voice")}
-              </Text>
-              <Text
-                selectable
-                className={cn("text-xl leading-7 text-foreground", !entry.finished && "opacity-80")}
-              >
-                {entry.text}
-              </Text>
-            </View>
-          ))
+          <View className="flex-row items-start justify-center gap-10 px-5 pt-3">
+            <DockButton
+              icon={snapshot.muted ? MUTED_ICON : "mic"}
+              label={snapshot.muted ? gt("Unmute") : gt("Mute")}
+              tone={snapshot.muted ? "active" : "default"}
+              onPress={call.toggleMute}
+            />
+            <DockButton
+              icon={onSpeaker ? ROUTE_ICONS.speaker : ROUTE_ICONS[headset ? routeKind : "phone"]}
+              label={
+                onSpeaker
+                  ? gt("Speaker", { $context: "audio output" })
+                  : headset || IS_PAD
+                    ? routeLabel
+                    : gt("Earpiece")
+              }
+              tone={onSpeaker ? "active" : "default"}
+              onPress={call.toggleSpeaker}
+            />
+            <DockButton icon={END_ICON} label={gt("End")} tone="danger" onPress={call.stopCall} />
+          </View>
         )}
-      </ScrollView>
-
-      {ended ? (
-        <View className="flex-row items-center justify-center gap-6 px-5 pt-3">
-          <DockButton icon="mic" label={gt("Call again")} tone="active" onPress={call.startCall} />
-          <RoundButton icon="xmark" label={gt("Close")} onPress={call.dismissError} size={56} />
-        </View>
-      ) : (
-        <View className="flex-row items-start justify-center gap-10 px-5 pt-3">
-          <DockButton
-            icon={snapshot.muted ? MUTED_ICON : "mic"}
-            label={snapshot.muted ? gt("Unmute") : gt("Mute")}
-            tone={snapshot.muted ? "active" : "default"}
-            onPress={call.toggleMute}
-          />
-          <DockButton
-            icon={onSpeaker ? ROUTE_ICONS.speaker : ROUTE_ICONS[headset ? routeKind : "phone"]}
-            label={
-              onSpeaker
-                ? gt("Speaker", { $context: "audio output" })
-                : headset || IS_PAD
-                  ? routeLabel
-                  : gt("Earpiece")
-            }
-            tone={onSpeaker ? "active" : "default"}
-            onPress={call.toggleSpeaker}
-          />
-          <DockButton icon={END_ICON} label={gt("End")} tone="danger" onPress={call.stopCall} />
-        </View>
-      )}
-    </Animated.View>
+      </Animated.View>
+    </>
   );
 }
 

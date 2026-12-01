@@ -303,6 +303,7 @@ export interface ActiveDelegation {
 }
 
 export interface VoiceCallSnapshot {
+  readonly threadTitle?: string;
   readonly phase: VoiceCallPhase;
   readonly muted: boolean;
   readonly speaker: boolean;
