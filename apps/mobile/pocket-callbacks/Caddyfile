@@ -1,0 +1,121 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		listener_wrappers {
+			proxy_protocol {
+				allow 127.0.0.1/32
+				fallback_policy reject
+			}
+		}
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+(mobile_upstream) {
+	header_up Host {$POCKET_PUBLIC_HOST}
+	header_up X-Forwarded-Host {$POCKET_PUBLIC_HOST}
+	header_up X-Forwarded-Proto https
+	header_up X-Forwarded-For {http.request.remote.host}
+	header_up -Forwarded
+	header_up -Tailscale-*
+	header_up -CF-*
+	header_up -X-Real-IP
+	header_up -Cookie
+	header_down -Set-Cookie
+}
+
+http://{$POCKET_PUBLIC_HOST}:37892 {
+	bind 127.0.0.1
+	@descriptor {
+		method GET
+		path /.well-known/t3/environment
+	}
+	@token {
+		method POST
+		path /oauth/token /api/auth/websocket-ticket /api/auth/websocket-ticket/rpc /api/auth/websocket-ticket/media
+	}
+	@rpc {
+		method GET
+		path /ws
+		header Upgrade websocket
+	}
+	@read {
+		method GET
+		path /api/auth/session /api/orchestration/shell /api/projects
+	}
+	@thread {
+		method GET
+		path_regexp ^/api/orchestration/threads/[^/]+(/(transcript|bounded|history))?$
+	}
+	@assets {
+		method GET HEAD
+		path /api/assets/*
+	}
+	@upload {
+		method POST
+		path /api/attachments/upload /api/attachments/upload/*
+	}
+	@callback {
+		method POST
+		path /pocket/callback
+	}
+	@grant {
+		method GET
+		path /api/auth/session
+		header X-Pocket-Callback-Id *
+	}
+	route {
+		handle @grant {
+			rewrite * /pocket/grant
+			reverse_proxy 127.0.0.1:37891 {
+				import mobile_upstream
+			}
+		}
+		handle @callback {
+			reverse_proxy 127.0.0.1:37891 {
+				import mobile_upstream
+			}
+		}
+		handle @descriptor {
+			reverse_proxy 127.0.0.1:3773 {
+				import mobile_upstream
+			}
+		}
+		handle @token {
+			reverse_proxy 127.0.0.1:3773 {
+				import mobile_upstream
+			}
+		}
+		handle @rpc {
+			reverse_proxy 127.0.0.1:3773 {
+				import mobile_upstream
+			}
+		}
+		handle @read {
+			reverse_proxy 127.0.0.1:3773 {
+				import mobile_upstream
+			}
+		}
+		handle @thread {
+			reverse_proxy 127.0.0.1:3773 {
+				import mobile_upstream
+			}
+		}
+		handle @assets {
+			reverse_proxy 127.0.0.1:3773 {
+				import mobile_upstream
+			}
+		}
+		handle @upload {
+			reverse_proxy 127.0.0.1:3773 {
+				import mobile_upstream
+			}
+		}
+		respond 404
+	}
+}

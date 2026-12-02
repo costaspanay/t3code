@@ -22,6 +22,7 @@ import { shouldRestoreNativeSearch } from "./workspace-tabs-state";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { usePocketCallTrigger } from "../../voice-call/ui/voiceCallContext";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
@@ -44,6 +45,7 @@ export function WorkspaceToolbar(props: {
   const duoSearch = NATIVE_LIQUID_GLASS_SUPPORTED && isDuoDevice(deviceType);
   const bottomSearch = duoSearch && sidebarTabs !== "picker";
   const compose = useWorkspaceCompose();
+  const pocketCall = usePocketCallTrigger();
   // On the Duo, compose sits in the list's bar when folded and the detail column's when unfolded.
   const nativeToolbarCompose =
     deviceType === "duo-folded" && compose !== null && activeNewTask === null;
@@ -140,7 +142,7 @@ export function WorkspaceToolbar(props: {
   const searchButton = foldedSearch ? (
     <Toolbar.Button
       identifier="workspace-search"
-      accessibilityLabel={searchVisible ? gt("Close search") : searchLabel}
+      accessibilityLabel={searchVisible ? gt`Close search` : searchLabel}
       icon={searchVisible ? "xmark" : "magnifyingglass"}
       onPress={searchVisible ? () => searchRef.current?.cancelSearch() : focusSearch}
       separateBackground
@@ -220,6 +222,14 @@ export function WorkspaceToolbar(props: {
               onPress={focusSearch}
             />
           )}
+          {pocketCall && selectedTab === "threads" ? (
+            <Toolbar.Button
+              identifier="workspace-pocket-call"
+              accessibilityLabel={gt`Start Pocket Call`}
+              icon="waveform"
+              onPress={pocketCall.onPress}
+            />
+          ) : null}
         </Toolbar>
       )}
       <Toolbar placement="bottom">

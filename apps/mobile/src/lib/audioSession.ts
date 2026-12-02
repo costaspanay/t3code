@@ -1,7 +1,7 @@
 import { AudioModule, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 
-type AudioSessionToken = {
-  readonly kind: "playback" | "recording";
+export type AudioSessionToken = {
+  readonly kind: "playback" | "recording" | "call";
   readonly onCancel?: () => void;
   readonly onRelease?: () => void;
   released: boolean;
@@ -47,7 +47,11 @@ export function acquireAudioSession(
   onRelease?: () => void,
 ) {
   const token: AudioSessionToken = { kind, onCancel, onRelease, released: false };
-  if (kind === "playback" && owner?.kind === "recording" && !owner.released) return token;
+  if (owner && !owner.released) {
+    // A Pocket Call outranks dictation and media; they get a token that never owns the session.
+    if (owner.kind === "call" && kind !== "call") return token;
+    if (kind === "playback" && owner.kind === "recording") return token;
+  }
   const previous = owner;
   // Publish before cancelling the old player, including callbacks already queued by Expo.
   AudioModule.setAudioSessionOwner?.(true);
@@ -60,12 +64,28 @@ export function isAudioSessionOwner(token: AudioSessionToken): boolean {
   return owner === token && !token.released;
 }
 
+/**
+ * Leases the session for a Pocket Call, which configures AVAudioSession natively. Resolves after
+ * queued dictation and media session work has drained, or null if a newer call took the lease.
+ */
+export async function acquireCallAudioSession(): Promise<AudioSessionToken | null> {
+  const token = acquireAudioSession("call");
+  if (await enqueue(async () => isAudioSessionOwner(token))) return token;
+  await releaseAudioSession(token);
+  return null;
+}
+
 export function activateAudioSession(
   token: AudioSessionToken,
   options: { readonly nativePlayback?: boolean; readonly allowBluetoothRecording?: boolean } = {},
 ): Promise<boolean> {
   return enqueue(async () => {
-    if (!isAudioSessionOwner(token)) return false;
+    if (!isAudioSessionOwner(token)) {
+      if (token.kind === "recording" && owner?.kind === "call" && !owner.released) {
+        throw new Error("A Pocket Call is using the microphone.");
+      }
+      return false;
+    }
     // Video configures and activates its own native session, including moviePlayback on iOS.
     if (options.nativePlayback) return true;
     await setAudioModeAsync({

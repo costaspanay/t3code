@@ -1,0 +1,322 @@
+import { expect, it, vi } from "vite-plus/test";
+
+import { VoiceCallController } from "./callController";
+import type {
+  LiveVoiceNativeEvent,
+  LiveVoiceTransport,
+  T3ThreadSummary,
+  T3ThreadWatchEvent,
+  VoiceDelegatorWorkspace,
+  VoiceSettings,
+} from "./types";
+
+const settings: VoiceSettings = {
+  apiKey: "fixture-key",
+  liveModel: "gemini-live",
+  delegatorModel: "gemini-flash",
+  voiceName: "Puck",
+  vadSensitivity: "high",
+  silenceDurationMs: 500,
+};
+
+const thread: T3ThreadSummary = {
+  environmentId: "mini",
+  environmentLabel: "Mini",
+  threadId: "mirror",
+  title: "Mirror",
+  projectId: "jarvis",
+  projectName: "Jarvis",
+  status: "running",
+  updatedAt: 1,
+  pendingRequestCount: 0,
+};
+
+function setup() {
+  const native = new Set<(event: LiveVoiceNativeEvent) => void>();
+  const threadEvents = new Set<(event: T3ThreadWatchEvent) => void>();
+  const transport = {
+    startCall: vi.fn<LiveVoiceTransport["startCall"]>().mockResolvedValue(undefined),
+    stopCall: vi.fn<LiveVoiceTransport["stopCall"]>().mockResolvedValue(undefined),
+    setMuted: vi.fn(),
+    setSpeaker: vi.fn(),
+    sendToolResponse: vi.fn(),
+    injectContext: vi.fn(),
+    playCue: vi.fn(),
+    getAudioRoute: () => ({ route: "AirPods", isBluetooth: true, isSpeaker: false }),
+    subscribe: (listener: (event: LiveVoiceNativeEvent) => void) => {
+      native.add(listener);
+      return () => {
+        native.delete(listener);
+      };
+    },
+  } satisfies LiveVoiceTransport;
+  const workspace = {
+    getViewedThread: () => thread,
+    listProjects: vi.fn(),
+    listThreads: vi.fn(),
+    searchThreads: vi.fn(),
+    readThread: vi.fn(),
+    launchThread: vi.fn(),
+    sendMessage: vi.fn<VoiceDelegatorWorkspace["sendMessage"]>().mockResolvedValue({
+      thread,
+      requestedDelivery: "steer",
+      admission: { status: "admitted", sequence: 1 },
+      admitted: true,
+    }),
+    interruptThread: vi.fn(),
+    answerRequest: vi.fn(),
+    listModels: vi.fn(),
+    switchModel: vi.fn(),
+    openThread: vi.fn(),
+    subscribeThreadEvents: (listener: (event: T3ThreadWatchEvent) => void) => {
+      threadEvents.add(listener);
+      return () => {
+        threadEvents.delete(listener);
+      };
+    },
+  } satisfies VoiceDelegatorWorkspace;
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const call = new VoiceCallController({ transport, workspace, fetch });
+  return {
+    call,
+    transport,
+    workspace,
+    fetch,
+    native: (event: LiveVoiceNativeEvent) => {
+      for (const listener of native) listener(event);
+    },
+    threadEvent: (event: T3ThreadWatchEvent) => {
+      for (const listener of threadEvents) listener(event);
+    },
+  };
+}
+
+function reply(part: object) {
+  return Response.json({ candidates: [{ content: { role: "model", parts: [part] } }] });
+}
+
+function delegate(callId: string): LiveVoiceNativeEvent {
+  return {
+    type: "toolCall",
+    name: "delegate_t3_request",
+    callId,
+    argsJson: JSON.stringify({ request: "Check Mirror." }),
+  };
+}
+
+it("admits voice work once, holds attributed completion through speech, and recovers from condensation failure", async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, transport, workspace, fetch, native, threadEvent } = setup();
+    fetch
+      .mockResolvedValueOnce(
+        reply({ functionCall: { name: "send_message", args: { text: "Check the audio route." } } }),
+      )
+      .mockResolvedValueOnce(reply({ text: "Sent the audio check to Mirror." }))
+      .mockRejectedValueOnce(new Error("Flash unavailable"));
+    const previous = call.getSnapshot();
+    await call.start(settings);
+    native({ type: "phase", phase: "connected" });
+    native({ type: "userSpeechStarted", timestamp: 0 });
+    native({ type: "inputTranscript", text: "Check Mirror.", finished: true });
+    native(delegate("work"));
+    native(delegate("work"));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(workspace.sendMessage).toHaveBeenCalledTimes(1);
+    expect(transport.sendToolResponse).toHaveBeenCalledExactlyOnceWith(
+      "work",
+      "delegate_t3_request",
+      JSON.stringify({ spokenSummary: "T3 accepted your message for Mirror.", ok: true }),
+      "WHEN_IDLE",
+    );
+    const completion: T3ThreadWatchEvent = {
+      type: "thread_completed",
+      thread,
+      runKey: "completed-1",
+      latestAssistantText:
+        "The audio route recovered. " + "The follow-up check passed without errors. ".repeat(20),
+    };
+    native({ type: "assistantSpeaking", speaking: true });
+    threadEvent({
+      type: "request_pending",
+      thread,
+      request: {
+        requestId: "approval-on-desktop",
+        kind: "approval",
+        title: "Approve the audio check?",
+        detail: "Start playback",
+      },
+    });
+    threadEvent(completion);
+    threadEvent(completion);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(transport.injectContext).not.toHaveBeenCalled();
+    threadEvent({ type: "request_resolved", thread, requestId: "approval-on-desktop" });
+    native({ type: "assistantSpeaking", speaking: false });
+    await vi.advanceTimersByTimeAsync(900);
+    expect(transport.injectContext).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("Mirror"),
+      true,
+    );
+    expect(transport.injectContext.mock.calls[0]?.[0]).toContain("The audio route recovered.");
+    expect(fetch.mock.calls[2]?.[0]).toContain(
+      `/models/${settings.delegatorModel}:generateContent`,
+    );
+    expect(transport.playCue.mock.calls).toEqual([["connect"], ["delegating"], ["result"]]);
+    expect(previous.phase).toBe("idle");
+    expect(previous.transcript).toEqual([]);
+    expect(call.getSnapshot().transcript).toMatchObject([{ role: "user", text: "Check Mirror." }]);
+    await call.stop();
+    expect(call.getSnapshot().phase).toBe("ended");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("aborts a cancelled tool, detaches the old socket answer, and ignores work after hang-up", async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, transport, workspace, fetch, native } = setup();
+    const resolvers: ((result: Response) => void)[] = [];
+    fetch.mockImplementation(() => new Promise((resolve) => resolvers.push(resolve)));
+    await call.start(settings);
+    native({ type: "phase", phase: "connected" });
+    native(delegate("cancelled"));
+    native({ type: "toolCallCancelled", callIds: ["cancelled"] });
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    resolvers[0]?.(reply({ functionCall: { name: "send_message", args: { text: "Too late" } } }));
+    native({ type: "phase", phase: "reconnecting", reason: "interrupted" });
+    native(delegate("orphan"));
+    native({ type: "phase", phase: "reconnecting" });
+    resolvers[1]?.(reply({ functionCall: { name: "list_threads" } }));
+    await vi.advanceTimersByTimeAsync(0);
+    resolvers[2]?.(reply({ text: "Mirror is idle." }));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(transport.injectContext).not.toHaveBeenCalled();
+    native({ type: "phase", phase: "connected" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(transport.injectContext).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("Mirror is idle."),
+      true,
+    );
+    expect(workspace.sendMessage).not.toHaveBeenCalled();
+    expect(transport.sendToolResponse).not.toHaveBeenCalled();
+    native(delegate("old-call"));
+    await call.stop();
+    await call.start(settings);
+    native({ type: "phase", phase: "connected" });
+    resolvers[3]?.(reply({ text: "An old answer" }));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(transport.injectContext).toHaveBeenCalledTimes(1);
+    expect(call.getSnapshot().activeDelegations).toEqual([]);
+    await call.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reads a named thread and steers it hands-free while speech continues, without a delegator round trip", async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, transport, workspace, fetch, native } = setup();
+    const other = { ...thread, environmentId: "air", title: "Air Mirror" };
+    workspace.searchThreads.mockResolvedValue([other, thread]);
+    workspace.readThread.mockResolvedValue({
+      summary: other,
+      messages: [{ role: "assistant", text: "Use the blue adapter.", createdAt: 2 }],
+      pendingRequests: [],
+    });
+    workspace.sendMessage.mockResolvedValue({
+      thread: other,
+      admission: { status: "admitted", sequence: 2 },
+      admitted: true,
+      requestedDelivery: "steer",
+    });
+    const tool = async (name: string, callId: string, args: object) => {
+      native({ type: "toolCall", name, callId, argsJson: JSON.stringify(args) });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await call.start({ ...settings, liveModel: "gemini-4-live" });
+    native({ type: "phase", phase: "connected" });
+    native({ type: "assistantSpeaking", speaking: true });
+    await tool("search_threads", "find", { query: "Mirror" });
+    await tool("send_message", "ambiguous", { text: "Go ahead." });
+    expect(workspace.sendMessage).not.toHaveBeenCalled();
+    await tool("read_thread", "read", { environmentId: "air", threadId: "mirror" });
+    expect(transport.sendToolResponse.mock.calls.find(([id]) => id === "read")?.[2]).toContain(
+      "Use the blue adapter.",
+    );
+    await tool("list_threads", "recent", {});
+    await tool("send_message", "follow", { text: "Order the blue adapter." });
+    await tool("send_message", "follow", { text: "Order the blue adapter." });
+    await tool("send_message", "different-id", { text: "Order the blue adapter." });
+    expect(workspace.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      {
+        environmentId: "air",
+        threadId: "mirror",
+        text: "Order the blue adapter.",
+        delivery: "steer",
+      },
+      expect.any(AbortSignal),
+    );
+    await tool("search_threads", "lookup-again", { query: "Mirror" });
+    await tool("send_message", "partial", { threadId: "mirror", text: "Wrong target." });
+    expect(workspace.sendMessage).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+    native({ type: "userSpeechStarted", timestamp: 1 });
+    await tool("send_message", "intentional-repeat", {
+      text: "Order the blue adapter.",
+      environmentId: "air",
+      threadId: "mirror",
+    });
+    expect(workspace.sendMessage).toHaveBeenCalledTimes(2);
+    native({ type: "assistantSpeaking", speaking: false });
+    const pending = Promise.withResolvers<unknown>();
+    workspace.readThread.mockReturnValueOnce(pending.promise);
+    await tool("read_thread", "interrupted-read", {});
+    native({ type: "phase", phase: "reconnecting" });
+    pending.resolve({
+      summary: other,
+      messages: [{ role: "assistant", text: "Keep the blue adapter. fixture-key", createdAt: 3 }],
+      pendingRequests: [],
+    });
+    native({ type: "phase", phase: "connected" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(transport.injectContext).toHaveBeenCalledWith(
+      expect.stringContaining("Keep the blue adapter."),
+      true,
+    );
+    expect(JSON.stringify(transport.injectContext.mock.calls)).not.toContain("fixture-key");
+    workspace.launchThread.mockResolvedValue({ thread, admitted: true });
+    fetch
+      .mockResolvedValueOnce(
+        reply({ functionCall: { name: "launch_thread", args: { prompt: "Run here." } } }),
+      )
+      .mockResolvedValueOnce(reply({ text: "Started." }));
+    await tool("delegate_t3_request", "launch-here", { request: "Start a new thread here." });
+    expect(workspace.launchThread).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentId: "mini", projectId: thread.projectId }),
+      expect.any(AbortSignal),
+    );
+    workspace.openThread.mockResolvedValue({ thread, opened: true });
+    fetch
+      .mockResolvedValueOnce(
+        reply({
+          functionCall: {
+            name: "open_thread",
+            args: { threadId: "mirror", environmentId: "mini" },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(reply({ text: "Opened Mirror." }));
+    await tool("delegate_t3_request", "navigate", { request: "Open the Mini Mirror." });
+    await tool("send_message", "after-navigation", { text: "Run the tests." });
+    expect(workspace.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ environmentId: "mini", threadId: "mirror" }),
+      expect.any(AbortSignal),
+    );
+    await call.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
