@@ -76,28 +76,28 @@ function useStatusLabel(status: PocketCallStatus): string {
   const gt = useGT();
   switch (status) {
     case "connecting":
-      return gt("Connecting…");
+      return gt`Connecting…`;
     case "reconnecting":
-      return gt("Reconnecting…");
+      return gt`Reconnecting…`;
     case "thinking":
-      return gt("Thinking…");
+      return gt`Thinking…`;
     case "speaking":
-      return gt("Speaking", { $context: "the voice assistant is talking" });
+      return gt({ context: "the voice assistant is talking" })`Speaking`;
     case "muted":
-      return gt("Muted");
+      return gt`Muted`;
     case "listening":
-      return gt("Listening");
+      return gt`Listening`;
     case "ended":
-      return gt("Call ended");
+      return gt`Call ended`;
   }
 }
 
 function useRouteLabel(snapshot: PocketCallSnapshot): string {
   const gt = useGT();
   const kind = pocketCallRouteKind(snapshot.route);
-  if (kind === "speaker") return gt("Speaker", { $context: "audio output" });
-  if (kind === "phone") return IS_PAD ? gt("iPad") : gt("iPhone");
-  return snapshot.route?.route ?? gt("Bluetooth");
+  if (kind === "speaker") return gt({ context: "audio output" })`Speaker`;
+  if (kind === "phone") return IS_PAD ? gt`iPad` : gt`iPhone`;
+  return snapshot.route?.route ?? gt`Bluetooth`;
 }
 
 /** Time since the call connected, ticking once a second while the call is live. */
@@ -167,8 +167,8 @@ function PocketCallPill() {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Pocket call, {status}", { status: label })}
-        accessibilityHint={gt("Shows call controls and live captions")}
+        accessibilityLabel={gt`Pocket call, ${{ status: label }}`}
+        accessibilityHint={gt`Shows call controls and live captions`}
         onPress={() => call.setExpanded(true)}
       >
         <CallOrb status={status} store={call.store} size={87} />
@@ -210,7 +210,7 @@ function PocketCallSheet() {
     <>
       <Pressable
         className={cn("absolute inset-0", full && "bg-backdrop")}
-        accessibilityLabel={gt("Minimize call")}
+        accessibilityLabel={gt`Minimize call`}
         accessibilityRole="button"
         onPress={down}
       />
@@ -233,7 +233,7 @@ function PocketCallSheet() {
         <View
           accessible
           accessibilityRole="button"
-          accessibilityLabel={full ? gt("Minimize call") : gt("Expand call")}
+          accessibilityLabel={full ? gt`Minimize call` : gt`Expand call`}
           onAccessibilityTap={() => setFull(!full)}
           className="h-5 items-center justify-center"
           onStartShouldSetResponder={() => true}
@@ -251,15 +251,15 @@ function PocketCallSheet() {
         </View>
         <View className="flex-row items-center gap-2 px-4">
           <View className="min-w-0 flex-1">
-            <Text className="text-xs text-foreground-muted">{gt("Talking in")}</Text>
+            <Text className="text-xs text-foreground-muted">{gt`Talking in`}</Text>
             <Text numberOfLines={1} className="text-lg font-t3-semibold text-foreground">
-              {snapshot.threadTitle ?? gt("Pocket Voice")}
+              {snapshot.threadTitle ?? gt`Pocket Voice`}
             </Text>
           </View>
           {duration ? (
             <Text className="text-sm tabular-nums text-foreground-muted">{duration}</Text>
           ) : null}
-          <RoundButton icon="chevron.down" label={gt("Minimize call")} onPress={down} size={44} />
+          <RoundButton icon="chevron.down" label={gt`Minimize call`} onPress={down} size={44} />
         </View>
         <View className="items-center gap-1 pb-1">
           <CallOrb status={status} store={call.store} size={orbSize} />
@@ -297,7 +297,7 @@ function PocketCallSheet() {
           <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-2xl border border-warning-border bg-warning px-4 py-3">
             <AppActivityIndicator size="small" colorClassName="accent-warning-foreground" />
             <Text className="min-w-0 flex-1 text-sm text-warning-foreground">
-              {gt("Connection dropped. Reconnecting to Gemini…")}
+              {gt`Connection dropped. Reconnecting to Gemini…`}
             </Text>
           </View>
         ) : null}
@@ -311,16 +311,16 @@ function PocketCallSheet() {
           {snapshot.transcript.length === 0 ? (
             <Text className="text-xl text-foreground-muted">
               {status === "connecting"
-                ? gt("Connecting to Gemini Live…")
+                ? gt`Connecting to Gemini Live…`
                 : ended
-                  ? gt("Call ended")
-                  : gt("Say something to your session.")}
+                  ? gt`Call ended`
+                  : gt`Say something to your session.`}
             </Text>
           ) : (
             snapshot.transcript.slice(-16).map((entry) => (
               <View key={entry.id} className="gap-1">
                 {entry.role === "user" ? (
-                  <Text className="text-xs font-t3-medium text-foreground-muted">{gt("You")}</Text>
+                  <Text className="text-xs font-t3-medium text-foreground-muted">{gt`You`}</Text>
                 ) : null}
                 <Text
                   selectable
@@ -341,18 +341,18 @@ function PocketCallSheet() {
             <DockButton
               size={full ? 62 : 54}
               icon="mic"
-              label={gt("Call again")}
+              label={gt`Call again`}
               tone="active"
               onPress={call.startCall}
             />
-            <RoundButton icon="xmark" label={gt("Close")} onPress={call.dismissError} size={56} />
+            <RoundButton icon="xmark" label={gt`Close`} onPress={call.dismissError} size={56} />
           </View>
         ) : (
           <View className="flex-row items-start justify-center gap-10 px-5 pt-3">
             <DockButton
               size={full ? 62 : 54}
               icon={snapshot.muted ? MUTED_ICON : "mic"}
-              label={snapshot.muted ? gt("Unmute") : gt("Mute")}
+              label={snapshot.muted ? gt`Unmute` : gt`Mute`}
               tone={snapshot.muted ? "active" : "default"}
               onPress={call.toggleMute}
             />
@@ -361,10 +361,10 @@ function PocketCallSheet() {
               icon={onSpeaker ? ROUTE_ICONS.speaker : ROUTE_ICONS[headset ? routeKind : "phone"]}
               label={
                 onSpeaker
-                  ? gt("Speaker", { $context: "audio output" })
+                  ? gt({ context: "audio output" })`Speaker`
                   : headset || IS_PAD
                     ? routeLabel
-                    : gt("Earpiece")
+                    : gt`Earpiece`
               }
               tone={onSpeaker ? "active" : "default"}
               onPress={call.toggleSpeaker}
@@ -372,7 +372,7 @@ function PocketCallSheet() {
             <DockButton
               size={full ? 62 : 54}
               icon={END_ICON}
-              label={gt("End")}
+              label={gt`End`}
               tone="danger"
               onPress={call.stopCall}
             />

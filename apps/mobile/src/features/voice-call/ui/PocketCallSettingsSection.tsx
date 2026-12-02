@@ -126,10 +126,7 @@ export function PocketCallSettingsSection() {
 
   const save = (patch: Partial<VoiceCallPreferences>) => {
     void saveVoiceCallPreferences(patch).catch(() =>
-      Dialog.alert(
-        gt("Couldn’t save voice call settings"),
-        gt("Your change wasn’t saved. Try again."),
-      ),
+      Dialog.alert(gt`Couldn’t save voice call settings`, gt`Your change wasn’t saved. Try again.`),
     );
   };
 
@@ -143,8 +140,8 @@ export function PocketCallSettingsSection() {
       })
       .catch(() =>
         Dialog.alert(
-          gt("Couldn’t save the API key"),
-          gt("The Gemini API key wasn’t saved to the Keychain. Try again."),
+          gt`Couldn’t save the API key`,
+          gt`The Gemini API key wasn’t saved to the Keychain. Try again.`,
         ),
       )
       .finally(() => setSavingKey(false));
@@ -152,9 +149,9 @@ export function PocketCallSettingsSection() {
 
   const removeKey = () => {
     Dialog.confirm({
-      title: gt("Remove the Gemini API key?"),
-      message: gt("Pocket calls stop working until you add a key again."),
-      confirmText: gt("Remove"),
+      title: gt`Remove the Gemini API key?`,
+      message: gt`Pocket calls stop working until you add a key again.`,
+      confirmText: gt`Remove`,
       destructive: true,
       onConfirm: () => {
         void clearVoiceCallApiKey()
@@ -164,8 +161,8 @@ export function PocketCallSettingsSection() {
           })
           .catch(() =>
             Dialog.alert(
-              gt("Couldn’t remove the API key"),
-              gt("The Gemini API key is still saved. Try again."),
+              gt`Couldn’t remove the API key`,
+              gt`The Gemini API key is still saved. Try again.`,
             ),
           );
       },
@@ -173,39 +170,39 @@ export function PocketCallSettingsSection() {
   };
 
   const sensitivities: readonly { value: VadSensitivity; label: string }[] = [
-    { value: "low", label: gt("Low", { $context: "voice detection sensitivity" }) },
-    { value: "default", label: gt("Default", { $context: "voice detection sensitivity" }) },
-    { value: "high", label: gt("High", { $context: "voice detection sensitivity" }) },
+    { value: "low", label: gt({ context: "voice detection sensitivity" })`Low` },
+    { value: "default", label: gt({ context: "voice detection sensitivity" })`Default` },
+    { value: "high", label: gt({ context: "voice detection sensitivity" })`High` },
   ];
   const sensitivityHint =
     preferences.vadSensitivity === "low"
-      ? gt("Best for noisy walks. Gemini needs clearer speech to respond.")
+      ? gt`Best for noisy walks. Gemini needs clearer speech to respond.`
       : preferences.vadSensitivity === "high"
-        ? gt("Best for a quiet room. Picks up softer speech.")
-        : gt("Balanced for most places.");
+        ? gt`Best for a quiet room. Picks up softer speech.`
+        : gt`Balanced for most places.`;
 
   // The native call module ships on iOS only.
   if (Platform.OS !== "ios") return null;
   return (
     <SettingsSection
-      title={gt("Pocket Voice Calls (Gemini Live)")}
+      title={gt`Pocket Voice Calls (Gemini Live)`}
       footer={
         call.isAvailable
-          ? gt("Talk to your T3 agents hands-free. Audio goes to Google Gemini with your own key.")
-          : gt("Pocket calls need the iOS app build with Gemini Live support.")
+          ? gt`Talk to your T3 agents hands-free. Audio goes to Google Gemini with your own key.`
+          : gt`Pocket calls need the iOS app build with Gemini Live support.`
       }
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityHint={gt("Edits the Gemini API key")}
+        accessibilityHint={gt`Edits the Gemini API key`}
         accessibilityState={{ expanded: editingKey }}
         onPress={toggleKeyEditor}
         className="active:opacity-70"
       >
         <ListRowLayout
           icon={{ ios: "key.fill", android: "lock" }}
-          label={gt("Gemini API key")}
-          description={call.isConfigured ? gt("Configured (saved in Keychain)") : gt("Not set")}
+          label={gt`Gemini API key`}
+          description={call.isConfigured ? gt`Configured (saved in Keychain)` : gt`Not set`}
           accessory={
             <SymbolView
               name={editingKey ? "chevron.up" : "chevron.down"}
@@ -219,11 +216,11 @@ export function PocketCallSettingsSection() {
       {editingKey ? (
         <RowBlock>
           <AppTextInput
-            accessibilityLabel={gt("Gemini API key")}
+            accessibilityLabel={gt`Gemini API key`}
             placeholder={
               call.isConfigured
-                ? gt("Saved key · enter a new one to replace")
-                : gt("Paste your Gemini API key")
+                ? gt`Saved key · enter a new one to replace`
+                : gt`Paste your Gemini API key`
             }
             value={keyDraft}
             onChangeText={setKeyDraft}
@@ -239,7 +236,7 @@ export function PocketCallSettingsSection() {
           />
           <View className="flex-row gap-2">
             <Button
-              label={gt("Save Key")}
+              label={gt`Save Key`}
               tone="primary"
               size="compact"
               loading={savingKey}
@@ -247,7 +244,7 @@ export function PocketCallSettingsSection() {
               onPress={saveKey}
             />
             {call.isConfigured ? (
-              <Button label={gt("Remove")} tone="danger" size="compact" onPress={removeKey} />
+              <Button label={gt`Remove`} tone="danger" size="compact" onPress={removeKey} />
             ) : null}
           </View>
         </RowBlock>
@@ -255,7 +252,7 @@ export function PocketCallSettingsSection() {
 
       <RowBlock separated>
         <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          {gt("Voice", { $context: "the Gemini voice that speaks" })}
+          {gt({ context: "the Gemini voice that speaks" })`Voice`}
         </Text>
         <View className="flex-row flex-wrap gap-2">
           {VOICE_CALL_VOICES.map((voice) => (
@@ -271,7 +268,7 @@ export function PocketCallSettingsSection() {
 
       <RowBlock separated>
         <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          {gt("Voice detection sensitivity")}
+          {gt`Voice detection sensitivity`}
         </Text>
         <View className="flex-row flex-wrap gap-2">
           {sensitivities.map((option) => (
@@ -296,11 +293,8 @@ export function PocketCallSettingsSection() {
       >
         <ListRowLayout
           icon="slider.horizontal.3"
-          label={gt("Models", { $context: "AI models used for voice calls" })}
-          description={gt("{live} · {delegator}", {
-            live: preferences.liveModel,
-            delegator: preferences.delegatorModel,
-          })}
+          label={gt({ context: "AI models used for voice calls" })`Models`}
+          description={gt`${{ live: preferences.liveModel }} · ${{ delegator: preferences.delegatorModel }}`}
           accessory={
             <SymbolView
               name={advanced ? "chevron.up" : "chevron.down"}
@@ -314,13 +308,13 @@ export function PocketCallSettingsSection() {
       {advanced ? (
         <RowBlock>
           <ModelField
-            label={gt("Live model")}
+            label={gt`Live model`}
             value={preferences.liveModel}
             presets={VOICE_CALL_LIVE_MODELS}
             onSave={(liveModel) => save({ liveModel })}
           />
           <ModelField
-            label={gt("Delegator model")}
+            label={gt`Delegator model`}
             value={preferences.delegatorModel}
             presets={DELEGATOR_MODELS}
             onSave={(delegatorModel) => save({ delegatorModel })}
@@ -330,7 +324,7 @@ export function PocketCallSettingsSection() {
 
       <RowBlock separated>
         <Button
-          label={inCall ? gt("Show Pocket Call") : gt("Start Pocket Call")}
+          label={inCall ? gt`Show Pocket Call` : gt`Start Pocket Call`}
           icon={{ ios: "waveform", android: "chat" }}
           tone="primary"
           fullWidth
@@ -338,10 +332,10 @@ export function PocketCallSettingsSection() {
           onPress={call.startCall}
         />
         <Button
-          label={gt("Diagnostics")}
+          label={gt`Diagnostics`}
           icon="stethoscope"
           fullWidth
-          onPress={() => Dialog.alert(gt("Diagnostics"), pocketAudioDiagnostics())}
+          onPress={() => Dialog.alert(gt`Diagnostics`, pocketAudioDiagnostics())}
         />
       </RowBlock>
     </SettingsSection>

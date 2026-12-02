@@ -312,7 +312,7 @@ function summarizeApproval(approval: ThreadPendingApproval): T3PendingRequest {
     title: pushHooks
       ? m(PUSH_HOOKS_APPROVAL_QUESTION)
       : approval.appName
-        ? m(msg("Approval for {app}", { app: approval.appName }))
+        ? m(msg`Approval for ${{ app: approval.appName }}`)
         : m(msg("Approval required")),
     detail: [detail, reason].filter(Boolean).join("\n") || requestKind,
     scope: requestKind,

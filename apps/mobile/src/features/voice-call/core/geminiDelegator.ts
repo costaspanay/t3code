@@ -502,8 +502,8 @@ export class GeminiDelegator {
           true,
           { trigger },
           trigger === "cancel"
-            ? m(msg("Cancelled the callback for {title}.", { title: summary.title }))
-            : m(msg("Scheduled a Pocket Voice callback for {title}.", { title: summary.title })),
+            ? m(msg`Cancelled the callback for ${{ title: summary.title }}.`)
+            : m(msg`Scheduled a Pocket Voice callback for ${{ title: summary.title }}.`),
         );
       }
       case "read_thread": {
@@ -563,10 +563,7 @@ export class GeminiDelegator {
           result,
           result.admitted
             ? m(
-                msg("T3 accepted the new thread {title} in {project}.", {
-                  title: result.thread.title,
-                  project: result.thread.projectName,
-                }),
+                msg`T3 accepted the new thread ${{ title: result.thread.title }} in ${{ project: result.thread.projectName }}.`,
               )
             : apiFailure(),
         );
@@ -588,7 +585,7 @@ export class GeminiDelegator {
           result.admitted,
           result,
           result.admitted
-            ? m(msg("T3 accepted your message for {thread}.", { thread: result.thread.title }))
+            ? m(msg`T3 accepted your message for ${{ thread: result.thread.title }}.`)
             : result.admission?.status === "blocked_by_local_outbox"
               ? result.admission.message
               : apiFailure(),
@@ -603,11 +600,9 @@ export class GeminiDelegator {
           result.interrupted,
           result,
           result.interrupted
-            ? m(msg("T3 accepted the interrupt for {thread}.", { thread: result.thread.title }))
+            ? m(msg`T3 accepted the interrupt for ${{ thread: result.thread.title }}.`)
             : m(
-                msg("T3 did not confirm an active run to interrupt in {thread}.", {
-                  thread: result.thread.title,
-                }),
+                msg`T3 did not confirm an active run to interrupt in ${{ thread: result.thread.title }}.`,
               ),
         );
       }
@@ -654,7 +649,7 @@ export class GeminiDelegator {
           result.answered,
           result,
           result.answered
-            ? m(msg("T3 accepted your response for {thread}.", { thread: result.thread.title }))
+            ? m(msg`T3 accepted your response for ${{ thread: result.thread.title }}.`)
             : result.detail,
         );
       }
@@ -693,16 +688,10 @@ export class GeminiDelegator {
           result.switched
             ? result.changed === false
               ? m(
-                  msg("{thread} already uses {model}.", {
-                    thread: updated.title,
-                    model: updated.model ?? model,
-                  }),
+                  msg`${{ thread: updated.title }} already uses ${{ model: updated.model ?? model }}.`,
                 )
               : m(
-                  msg("T3 set {thread} to use {model}.", {
-                    thread: updated.title,
-                    model: updated.model ?? model,
-                  }),
+                  msg`T3 set ${{ thread: updated.title }} to use ${{ model: updated.model ?? model }}.`,
                 )
             : apiFailure(),
         );
@@ -718,8 +707,8 @@ export class GeminiDelegator {
             result.opened,
             result,
             result.opened
-              ? m(msg("I opened {thread} on your phone.", { thread: result.thread.title }))
-              : m(msg("I couldn't open {thread} on your phone.", { thread: result.thread.title })),
+              ? m(msg`I opened ${{ thread: result.thread.title }} on your phone.`)
+              : m(msg`I couldn't open ${{ thread: result.thread.title }} on your phone.`),
           );
         }
         return {

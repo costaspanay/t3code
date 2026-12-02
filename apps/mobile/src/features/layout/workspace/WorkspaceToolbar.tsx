@@ -142,7 +142,7 @@ export function WorkspaceToolbar(props: {
   const searchButton = foldedSearch ? (
     <Toolbar.Button
       identifier="workspace-search"
-      accessibilityLabel={searchVisible ? gt("Close search") : searchLabel}
+      accessibilityLabel={searchVisible ? gt`Close search` : searchLabel}
       icon={searchVisible ? "xmark" : "magnifyingglass"}
       onPress={searchVisible ? () => searchRef.current?.cancelSearch() : focusSearch}
       separateBackground
@@ -225,7 +225,7 @@ export function WorkspaceToolbar(props: {
           {pocketCall && selectedTab === "threads" ? (
             <Toolbar.Button
               identifier="workspace-pocket-call"
-              accessibilityLabel={gt("Start Pocket Call")}
+              accessibilityLabel={gt`Start Pocket Call`}
               icon="waveform"
               onPress={pocketCall.onPress}
             />

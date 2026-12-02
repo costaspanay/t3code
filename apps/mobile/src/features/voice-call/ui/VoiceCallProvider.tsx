@@ -81,8 +81,8 @@ export function VoiceCallProvider(props: { readonly children: ReactNode }) {
     const current = () => startAttemptRef.current === attempt;
     if (!isAvailable) {
       Dialog.alert(
-        gt("Pocket calls unavailable"),
-        gt("Pocket voice calls need the iOS app with Gemini Live support."),
+        gt`Pocket calls unavailable`,
+        gt`Pocket voice calls need the iOS app with Gemini Live support.`,
       );
       return;
     }
@@ -90,11 +90,11 @@ export function VoiceCallProvider(props: { readonly children: ReactNode }) {
     if (!current()) return;
     if (!settings.apiKey) {
       Dialog.alert(
-        gt("Add your Gemini API key"),
-        gt("Pocket calls talk to Gemini Live with your own API key. Save it in Settings > Voice."),
+        gt`Add your Gemini API key`,
+        gt`Pocket calls talk to Gemini Live with your own API key. Save it in Settings > Voice.`,
         [
-          { text: gt("Not now"), style: "cancel" },
-          { text: gt("Open Voice settings"), onPress: openSettings },
+          { text: gt`Not now`, style: "cancel" },
+          { text: gt`Open Voice settings`, onPress: openSettings },
         ],
       );
       return;
@@ -103,11 +103,11 @@ export function VoiceCallProvider(props: { readonly children: ReactNode }) {
     if (!current()) return;
     if (!permission?.granted) {
       Dialog.alert(
-        gt("Microphone access needed"),
-        gt("Allow microphone access for T3 Code to talk to your agents."),
+        gt`Microphone access needed`,
+        gt`Allow microphone access for T3 Code to talk to your agents.`,
         [
-          { text: gt("Not now"), style: "cancel" },
-          { text: gt("Open Settings"), onPress: () => void Linking.openSettings() },
+          { text: gt`Not now`, style: "cancel" },
+          { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
         ],
       );
       return;
@@ -140,7 +140,7 @@ export function VoiceCallProvider(props: { readonly children: ReactNode }) {
     void begin(attempt)
       .catch(() => {
         if (startAttemptRef.current === attempt)
-          Dialog.alert(gt("Couldn’t start the call"), gt("Something went wrong. Try again."));
+          Dialog.alert(gt`Couldn’t start the call`, gt`Something went wrong. Try again.`);
       })
       .finally(() => {
         if (startAttemptRef.current === attempt) starting.current = false;
