@@ -246,6 +246,7 @@ it("reads a named thread and steers it hands-free while speech continues, withou
     expect(transport.sendToolResponse.mock.calls.find(([id]) => id === "read")?.[2]).toContain(
       "Use the blue adapter.",
     );
+    await tool("list_threads", "recent", {});
     await tool("send_message", "follow", { text: "Order the blue adapter." });
     await tool("send_message", "follow", { text: "Order the blue adapter." });
     await tool("send_message", "different-id", { text: "Order the blue adapter." });
@@ -286,6 +287,17 @@ it("reads a named thread and steers it hands-free while speech continues, withou
       true,
     );
     expect(JSON.stringify(transport.injectContext.mock.calls)).not.toContain("fixture-key");
+    workspace.launchThread.mockResolvedValue({ thread, admitted: true });
+    fetch
+      .mockResolvedValueOnce(
+        reply({ functionCall: { name: "launch_thread", args: { prompt: "Run here." } } }),
+      )
+      .mockResolvedValueOnce(reply({ text: "Started." }));
+    await tool("delegate_t3_request", "launch-here", { request: "Start a new thread here." });
+    expect(workspace.launchThread).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentId: "mini", projectId: thread.projectId }),
+      expect.any(AbortSignal),
+    );
     workspace.openThread.mockResolvedValue({ thread, opened: true });
     fetch
       .mockResolvedValueOnce(

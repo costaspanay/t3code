@@ -79,7 +79,7 @@ interface CallSession {
   socketLive: boolean;
   socket: number;
   directQueue: Promise<void>;
-  focusedThread: T3ThreadSummary | null;
+  focusedThread: T3ThreadRef | null;
   focusRevision: number;
   mutationCache: VoiceMutationCache;
   nextDelegation: number;
@@ -178,7 +178,7 @@ export class VoiceCallController {
       if (this.session !== session) return;
       try {
         const viewedThread = this.workspace.getViewedThread();
-        session.focusedThread = viewedThread;
+        session.focusedThread = viewedThread ?? this.workspace.getViewedThreadRef?.() ?? null;
         this.publish({ threadTitle: viewedThread?.title });
         if (viewedThread) session.watch.touch(viewedThread);
         const unsubNative = this.transport.subscribe((event) => {
@@ -426,7 +426,7 @@ export class VoiceCallController {
       try {
         this.transport.playCue("delegating");
         const revision = ++session.focusRevision;
-        const viewedThread = session.focusedThread;
+        const focusedThread = session.focusedThread;
         session.focusedThread = null;
         let selected: T3ThreadSummary | null = null;
         let multiple = false;
@@ -434,7 +434,8 @@ export class VoiceCallController {
           ...args,
           apiKey: session.settings.apiKey,
           model: session.settings.delegatorModel,
-          viewedThread,
+          viewedThread: this.workspace.getViewedThread(),
+          focusedThread,
           mutationCache,
           onSelected: (thread) => {
             if (
@@ -490,7 +491,7 @@ export class VoiceCallController {
     const name = delegation.name;
     const revision = ++session.focusRevision;
     const focus = session.focusedThread;
-    session.focusedThread = null;
+    if (name !== "list_threads") session.focusedThread = null;
     let result: GeminiDelegationResult & { data?: unknown; untrustedData?: boolean };
     try {
       if (session.socket !== delegation.socket) throw new Error("Connection changed");
@@ -510,7 +511,7 @@ export class VoiceCallController {
             throw new Error("Both target IDs are required");
           target = { threadId: args.threadId, environmentId: args.environmentId };
         } else if (name === "read_thread" && args.viewed === true) {
-          target = this.workspace.getViewedThread();
+          target = this.workspace.getViewedThreadRef?.() ?? this.workspace.getViewedThread();
         }
         if (!target) throw new Error("Choose a thread first");
         args.threadId = target.threadId;
