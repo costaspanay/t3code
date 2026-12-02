@@ -92,14 +92,16 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
   // MARK: Lifecycle
 
-  func start(tag: Int) throws {
+  func start(tag: Int, bluetoothInput: Bool = false) throws {
     guard !isRunning else { return }
     if self.tag != tag { preferVoiceProcessing = true }
     self.tag = tag
     let engine = AVAudioEngine()
     let input = engine.inputNode
     do {
-      if preferVoiceProcessing { try input.setVoiceProcessingEnabled(true) }
+      // HFP already provides a duplex call path. Enabling the voice-processing I/O unit
+      // renegotiates that route while its capture and playback formats are settling.
+      if preferVoiceProcessing && !bluetoothInput { try input.setVoiceProcessingEnabled(true) }
       voiceProcessingEnabled = input.isVoiceProcessingEnabled
     } catch {
       // The simulator and some routes refuse voice processing; the call still works, with echo.
@@ -205,9 +207,9 @@ final class VoiceAudioEngine: @unchecked Sendable {
   /// Rebuilds the graph from scratch. A new engine picks up the current route's formats, which is
   /// what route, configuration and media-services changes all need.
   @discardableResult
-  func restart() throws -> Bool {
+  func restart(bluetoothInput: Bool) throws -> Bool {
     let wasPlaying = stop()
-    try start(tag: tag)
+    try start(tag: tag, bluetoothInput: bluetoothInput)
     return wasPlaying
   }
 

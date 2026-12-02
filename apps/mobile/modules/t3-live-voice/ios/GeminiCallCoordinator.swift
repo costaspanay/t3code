@@ -188,11 +188,14 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   private var playedBuffers = 0
   private var receivedCaptions = 0
   private var sessionReady = false
+  private var graphRoute: [String] = []
+  private var diagnosticInput = ""
   private var diagnosticRoute = "—"
 
   func audioDiagnostics() -> String {
     queue.sync {
       ["Output route: " + diagnosticRoute,
+       "Call microphone: " + diagnosticInput,
        "Gemini setup accepted: " + (sessionReady ? "yes" : "no"),
        "Captured PCM bytes: " + String(micBytes),
        "Non-silent microphone packets: " + String(nonzeroPackets),
@@ -324,7 +327,6 @@ final class GeminiCallCoordinator: @unchecked Sendable {
 
   func setSpeaker(_ enabled: Bool) {
     queue.async {
-      guard self.speaker != enabled else { return }
       self.speaker = enabled
       guard self.running else { return }
       self.audioSession.setSpeakerOverride(enabled)
@@ -371,6 +373,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     receivedCaptions = 0
     sessionReady = false
     diagnosticRoute = "—"
+    diagnosticInput = ""
+    graphRoute = []
     running = true
     self.config = config
     redactionSecret = config.apiKey
@@ -407,12 +411,25 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     beginAudioAndSocket()
   }
 
-  private func beginAudioAndSocket() {
+  private func beginAudioAndSocket(attempt: Int = 0) {
     do {
-      sessionOwner = try audioSession.activate(speaker: speaker, tag: epoch)
+      if sessionOwner == nil {
+        sessionOwner = try audioSession.activate(speaker: speaker, tag: epoch)
+      } else {
+        try audioSession.reactivate()
+      }
+      graphRoute = audioSession.routeSignature
       audio.setMuted(muted)
-      try audio.start(tag: epoch)
+      try audio.start(tag: epoch, bluetoothInput: audioSession.usesBluetoothMic)
     } catch {
+      if sessionOwner != nil, attempt < Self.audioRecoveryDelays.count {
+        let callEpoch = epoch
+        queue.asyncAfter(deadline: .now() + Self.audioRecoveryDelays[attempt]) { [weak self] in
+          guard let self, self.running, self.epoch == callEpoch else { return }
+          self.beginAudioAndSocket(attempt: attempt + 1)
+        }
+        return
+      }
       fail(.connectionLost(error.localizedDescription))
       return
     }
@@ -851,6 +868,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     audio.setReplyDucked(false)
     socket.attached = true
     sessionReady = true
+    diagnosticInput = audioSession.inputDescription
     diagnosticRoute = audioSession.currentRouteInfo().route
     socket.lastInboundAt = ProcessInfo.processInfo.systemUptime
     socket.lastCaptureAt = ProcessInfo.processInfo.systemUptime
@@ -1369,13 +1387,13 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       self.queue.async {
         guard self.epoch == tag, self.running else { return }
         if deviceChanged { self.audioSession.refreshForRoute() }
+        self.diagnosticInput = self.audioSession.inputDescription
         self.diagnosticRoute = self.audioSession.currentRouteInfo().route
         self.emit("routeChanged", self.audioSession.currentRouteInfo().dictionary)
-        // A device arriving or leaving is the best moment to retry a rebuild that failed. It is not
-        // charged to the retry budget; the timed retries still bound the wait.
-        if deviceChanged, self.awaitingAudioRecovery, !self.osInterrupted, self.audioSession.isInputAvailable {
-          self.scheduleAudioRecovery(force: true, charged: false)
-        }
+        guard !self.osInterrupted, self.urlSession != nil else { return }
+        // Compare the settled inputs and outputs even if AVAudioEngine kept running at
+        // the same sample rate. Repeated notifications for the same route are harmless.
+        self.scheduleAudioRecovery(force: self.awaitingAudioRecovery, charged: !deviceChanged)
       }
     }
     audioSession.onMediaServicesReset = { [weak self] tag in
@@ -1426,11 +1444,14 @@ final class GeminiCallCoordinator: @unchecked Sendable {
 
   private func recoverAudio(force: Bool, charged: Bool) {
     guard running, !osInterrupted else { return }
-    guard force || awaitingAudioRecovery || audio.needsRestart || !audio.isRunning else { return }
+    guard force || awaitingAudioRecovery || graphRoute != audioSession.routeSignature || audio.needsRestart || !audio.isRunning else { return }
     do {
       try audioSession.reactivate()
       audio.setMuted(muted)
-      try audio.restart()
+      graphRoute = audioSession.routeSignature
+      try audio.restart(bluetoothInput: audioSession.usesBluetoothMic)
+      diagnosticInput = audioSession.inputDescription
+      diagnosticRoute = audioSession.currentRouteInfo().route
       // Assistant audio queued before the rebuild is gone either way.
       playbackChanged(false)
       awaitingAudioRecovery = false

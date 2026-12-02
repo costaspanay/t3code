@@ -32,7 +32,23 @@ final class AudioSessionOwner: @unchecked Sendable {
   private let session = AVAudioSession.sharedInstance()
   private var observers: [NSObjectProtocol] = []
   private var activeToken: UInt64?
-  private(set) var speakerOverride = false
+  private var handsetSpeaker = false
+  private var forceSpeaker = false
+  private var appliedSpeakerOverride = false
+  private var lastBluetoothName: String?
+
+  var usesBluetoothMic: Bool {
+    session.currentRoute.inputs.contains { $0.portType == .bluetoothHFP || $0.portType == .bluetoothLE }
+  }
+
+  var routeSignature: [String] {
+    let route = session.currentRoute
+    return (route.inputs + route.outputs).map { $0.portType.rawValue + ":" + $0.uid }
+  }
+
+  var inputDescription: String {
+    session.currentRoute.inputs.map { $0.portName + " (" + $0.portType.rawValue + ")" }.joined(separator: ", ")
+  }
 
   deinit {
     removeObservers()
@@ -42,7 +58,13 @@ final class AudioSessionOwner: @unchecked Sendable {
   /// other token is ignored, so a stale teardown (even another owner's) can't end a newer call.
   @discardableResult
   func activate(speaker: Bool, tag: Int) throws -> UInt64 {
-    speakerOverride = speaker
+    handsetSpeaker = speaker
+    forceSpeaker = false
+    appliedSpeakerOverride = false
+    // Changing from the media category to voice chat can temporarily replace A2DP with the receiver.
+    lastBluetoothName = session.currentRoute.outputs.first(where: {
+      [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP].contains($0.portType)
+    })?.portName
     Self.processLock.lock()
     defer { Self.processLock.unlock() }
     try configure()
@@ -50,7 +72,7 @@ final class AudioSessionOwner: @unchecked Sendable {
     Self.nextProcessToken += 1
     let token = Self.nextProcessToken
     Self.processActiveToken = token
-    applyOutputOverride()
+    applyOutputOverride(preferPrevious: true)
     activeToken = token
     installObservers(tag: tag)
     return token
@@ -72,21 +94,22 @@ final class AudioSessionOwner: @unchecked Sendable {
     defer { Self.processLock.unlock() }
     guard Self.processActiveToken == token else { return }
     Self.processActiveToken = 0
+    if session.preferredInput != nil { try? session.setPreferredInput(nil) }
+    if appliedSpeakerOverride { try? session.overrideOutputAudioPort(.none) }
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
   }
 
   /// AirPods arriving must win over the speaker override; leaving falls back to it.
   func refreshForRoute() {
-    guard speakerOverride, activeToken != nil else { return }
-    try? configure()
+    guard activeToken != nil else { return }
     applyOutputOverride()
   }
 
   func setSpeakerOverride(_ enabled: Bool) {
-    speakerOverride = enabled
+    forceSpeaker = enabled
+    handsetSpeaker = enabled
     guard activeToken != nil else { return }
-    try? configure()
-    applyOutputOverride()
+    applyOutputOverride(preferPrevious: !enabled)
   }
 
   /// False while no microphone is reachable (for example mid-route switch), when a rebuild would fail.
@@ -115,10 +138,7 @@ final class AudioSessionOwner: @unchecked Sendable {
   }
 
   private func configure() throws {
-    var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP]
-    if speakerOverride && !currentRouteInfo().isHeadset {
-      options.insert(.defaultToSpeaker)
-    }
+    let options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP]
     // Re-setting an identical category still posts a route change, which would loop through here.
     if session.category != .playAndRecord || session.mode != .voiceChat || session.categoryOptions != options {
       try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
@@ -126,9 +146,50 @@ final class AudioSessionOwner: @unchecked Sendable {
     try? session.setPreferredIOBufferDuration(0.02)
   }
 
-  private func applyOutputOverride() {
-    let toSpeaker = speakerOverride && !currentRouteInfo().isHeadset
-    try? session.overrideOutputAudioPort(toSpeaker ? .speaker : .none)
+  private func applyOutputOverride(preferPrevious: Bool = false) {
+    if forceSpeaker {
+      setPortOverride(true)
+      return
+    }
+    let route = session.currentRoute
+    let info = Self.routeInfo(for: route)
+    if info.isHeadset && !info.isBluetooth {
+      clearPreferredInput()
+      setPortOverride(false)
+      return
+    }
+    let handsFree = (session.availableInputs ?? []).filter { $0.portType == .bluetoothHFP }
+    // Respect an already active duplex input. During the A2DP-to-HFP transition,
+    // match the selected output; when there are several headsets never pick an arbitrary one.
+    let name = info.isBluetooth ? info.route : lastBluetoothName
+    let previous = preferPrevious ? handsFree.first { $0.portName == lastBluetoothName } : nil
+    let selected = previous ?? route.inputs.first { $0.portType == .bluetoothHFP }
+      ?? handsFree.first { $0.portName == name }
+      ?? (handsFree.count == 1 ? handsFree.first : nil)
+    if let selected {
+      lastBluetoothName = selected.portName
+      setPortOverride(false)
+      if session.preferredInput?.uid != selected.uid {
+        try? session.setPreferredInput(selected)
+      }
+    } else {
+      clearPreferredInput()
+      setPortOverride(handsetSpeaker && !info.isHeadset)
+    }
+  }
+
+  private func clearPreferredInput() {
+    if session.preferredInput != nil { try? session.setPreferredInput(nil) }
+  }
+
+  private func setPortOverride(_ enabled: Bool) {
+    guard appliedSpeakerOverride != enabled || (enabled && !currentRouteInfo().isSpeaker) else { return }
+    do {
+      try session.overrideOutputAudioPort(enabled ? .speaker : .none)
+      appliedSpeakerOverride = enabled
+    } catch {
+      // Route selection is transient during headset negotiation. Retry on the next route change.
+    }
   }
 
   // The iOS 26 SDK renamed `.allowBluetooth` (same raw value) and deprecated the old name.

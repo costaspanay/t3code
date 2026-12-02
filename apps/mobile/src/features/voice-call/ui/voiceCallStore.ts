@@ -98,7 +98,7 @@ export function pocketCallStatus(snapshot: VoiceCallSnapshot): PocketCallStatus 
   }
 }
 
-/** Native ignores the speaker override while a headset is connected, so trust the route. */
+/** The connected output reflects both headset handoffs and explicit speaker selection. */
 export function pocketCallOnSpeaker(snapshot: VoiceCallSnapshot): boolean {
   return snapshot.route ? snapshot.route.isSpeaker : snapshot.speaker;
 }

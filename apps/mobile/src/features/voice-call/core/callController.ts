@@ -199,7 +199,6 @@ export class VoiceCallController {
         if (this.session !== session) return;
         const route = Object.freeze({ ...this.transport.getAudioRoute() });
         this.publish({ route });
-        if (this.session === session) this.transport.setSpeaker(this.snapshot.speaker);
       } catch {
         if (this.session === session)
           void this.end(session, m(msg("Couldn't start the voice call.")));
