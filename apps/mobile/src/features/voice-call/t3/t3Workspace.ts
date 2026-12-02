@@ -956,6 +956,7 @@ export function createT3VoiceDelegatorWorkspace(
   }
 
   return {
+    getViewedThreadRef: deps.viewedThread,
     getViewedThread() {
       const viewed = deps.viewedThread();
       const shell =

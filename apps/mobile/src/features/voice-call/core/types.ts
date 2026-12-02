@@ -194,6 +194,7 @@ export type VoiceMessageAdmission =
   | { readonly status: "unconfirmed" };
 
 export interface VoiceDelegatorWorkspace {
+  getViewedThreadRef?(): T3ThreadRef | null;
   getViewedThread(): T3ThreadSummary | null;
   listProjects(signal?: AbortSignal): Promise<readonly T3ProjectSummary[]>;
   listThreads(
