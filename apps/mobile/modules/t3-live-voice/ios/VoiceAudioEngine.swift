@@ -64,6 +64,18 @@ final class VoiceAudioEngine: @unchecked Sendable {
   // Control-queue only.
   private var playbackGeneration = 0
   private var scheduledBuffers = 0
+  private(set) var scheduledReplyBytes = 0
+  private var audibleReplyFrames = 0
+  var renderedReplyFrames: Int { lock.withLock { audibleReplyFrames } }
+
+  func resetReplyCounters() {
+    scheduledReplyBytes = 0
+    lock.withLock { audibleReplyFrames = 0 }
+  }
+
+  func isCurrentPlayback(_ generation: Int) -> Bool {
+    generation == playbackGeneration && scheduledBuffers > 0
+  }
 
   init() {
     // Both are plain PCM layouts AVAudioFormat always accepts.
@@ -233,6 +245,7 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
     let generation = playbackGeneration
     scheduledBuffers += 1
+    scheduledReplyBytes += frames * 2
     let started = lock.withLock { () -> Bool in
       let started = !playing
       playing = true
@@ -247,12 +260,10 @@ final class VoiceAudioEngine: @unchecked Sendable {
     return started
   }
 
-  /// Barge-in: drops everything queued so the assistant stops within one IO cycle. Returns
-  /// whether assistant audio was playing.
-  @discardableResult
-  func flushPlaybackIfPlaying() -> Bool {
-    guard scheduledBuffers > 0 else { return false }
-    return flushPlayback()
+  /// Keep duplex audio audible while the user starts talking. Server-confirmed barge-in
+  /// still flushes the queued generation immediately.
+  func setReplyDucked(_ ducked: Bool) {
+    player?.volume = ducked ? 0.4 : 1
   }
 
   func useUnprocessedInput() { preferVoiceProcessing = false }
@@ -347,6 +358,7 @@ final class VoiceAudioEngine: @unchecked Sendable {
     guard frames > 0, let channel = buffer.floatChannelData?[0] else { return }
     let level = Self.normalizedLevel(channel, count: frames)
     lock.withLock {
+      if level > 0 { audibleReplyFrames += frames }
       outputLevel = playing ? max(level, outputLevel * 0.6) : 0
     }
   }

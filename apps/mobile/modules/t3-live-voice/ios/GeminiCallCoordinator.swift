@@ -199,6 +199,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
        "Completed speech turns submitted: " + String(submittedTurns),
        "Caption events received: " + String(receivedCaptions),
        "Reply PCM bytes received: " + String(receivedAudioBytes),
+       "Reply PCM bytes scheduled: " + String(audio.scheduledReplyBytes),
+       "Non-silent reply frames rendered: " + String(audio.renderedReplyFrames),
        "Playback buffers completed: " + String(playedBuffers)].joined(separator: "\n")
     }
   }
@@ -311,7 +313,10 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       guard self.running, muted else { return }
       self.flushUserTurn()
       if let socket = self.attachedSocket {
-        for message in socket.microphone.finish().messages { self.send(message, on: socket) }
+        let final = socket.microphone.finish()
+        for message in final.messages { self.send(message, on: socket) }
+        if socket.microphone.explicit && final.finished { self.submittedTurns += 1 }
+        self.audio.setReplyDucked(false)
       }
       self.trySwap()
     }
@@ -357,6 +362,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     finishPendingAudioTeardown()
     epoch += 1
     let callEpoch = epoch
+    audio.resetReplyCounters()
     micBytes = 0
     nonzeroPackets = 0
     submittedTurns = 0
@@ -792,7 +798,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       handleInputTranscription(text, finished: finished)
     case .audio(let pcm):
       receivedAudioBytes += pcm.count
-      guard pcm.count >= 4, !socket.microphone.speaking else { return }
+      guard pcm.count >= 4 else { return }
       modelTurnActive = true
       if audio.enqueue(pcm) { playbackChanged(true) }
     case .outputTranscription(let text, let finished):
@@ -842,6 +848,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     for item in undelivered where item.sentOn != socket.id {
       sendPending(item.id, on: socket)
     }
+    audio.setReplyDucked(false)
     socket.attached = true
     sessionReady = true
     diagnosticRoute = audioSession.currentRouteInfo().route
@@ -1142,11 +1149,13 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     guard socket.microphone.explicit || socket.audioSendsInFlight < Self.maxAudioSendsInFlight else { return }
     let delivery = socket.microphone.consume(pcm)
     if delivery.started {
-      if audio.flushPlaybackIfPlaying() { playbackChanged(false) }
+      // Local onset can be noise. Keep inbound audio audible until Gemini confirms interruption.
+      audio.setReplyDucked(true)
       announceUserSpeech()
     }
     for message in delivery.messages { send(message, on: socket, isAudio: true) }
     if delivery.finished {
+      audio.setReplyDucked(false)
       submittedTurns += 1
       userSpeechAnnounced = false
       socket.replyExpectedSince = now
@@ -1310,6 +1319,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       guard let self else { return }
       self.queue.async {
         guard self.epoch == tag, self.running else { return }
+        guard self.audio.isCurrentPlayback(generation) else { return }
         self.playedBuffers += 1
         if self.audio.bufferPlayed(generation: generation) { self.playbackChanged(false) }
       }

@@ -159,24 +159,60 @@ enum GoAwayPolicy {
   }
 }
 
+/// Tracks the ambient RMS level in 16 kHz mono capture, including the noise present when
+/// a headset first opens. Freeze the floor during speech so a long sentence stays one turn.
+private struct MicrophoneSpeechLevel {
+  private var ambient: Double?
+  private var startupLevels: [Double] = []
+  private var startupSamples = 0
+  private var speechPeak: Double = 0
+
+  mutating func isVoiced(_ pcm: Data, speaking: Bool, minimum: Double) -> Bool {
+    let count = pcm.count / 2
+    guard count > 0 else { return false }
+    let energy = pcm.withUnsafeBytes { raw in
+      var sum: Int64 = 0
+      for i in 0..<count {
+        let sample = Int64(raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
+        sum += sample * sample
+      }
+      return Double(sum) / Double(count)
+    }
+    let rms = sqrt(energy)
+    // Bluetooth capture can start with a digital-zero buffer before the real noise floor arrives.
+    // The caller already keeps 300 ms of pre-roll, including this short calibration window.
+    if ambient == nil {
+      startupSamples += count
+      startupLevels.append(rms)
+      guard startupSamples >= 2_400 else { return false }
+      ambient = startupLevels.sorted()[startupLevels.count / 2]
+      startupLevels.removeAll()
+    }
+    let floor = ambient ?? rms
+    // Require a rise above ambient to open, then let quieter syllables hold the turn.
+    let threshold = speaking
+      ? max(minimum * 0.7, floor * 1.55, speechPeak * 0.10)
+      : max(minimum, floor * 2.25)
+    let voiced = rms > threshold
+    if !voiced {
+      let weight = rms < floor ? 0.45 : 0.08
+      ambient = floor + weight * (rms - floor)
+    }
+    speechPeak = voiced ? max(rms, speaking ? speechPeak * 0.97 : 0) : speechPeak
+    return voiced
+  }
+}
+
 /// Gemini's automatic detector can leave a spoken turn open on an otherwise healthy socket.
 struct MicrophoneTurnBoundary {
+  private var level = MicrophoneSpeechLevel()
   private var heardSpeech = false
   private var quietSamples = 0
 
   mutating func endsTurn(_ pcm: Data, silenceMs: Int) -> Bool {
     let samples = pcm.count / 2
     guard samples > 0 else { return false }
-    let energy = pcm.withUnsafeBytes { raw in
-      var total: Int64 = 0
-      for i in 0..<samples {
-        let value = Int64(raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
-        total += value * value
-      }
-      return total / Int64(samples)
-    }
-    // This only sends a flush. All audio, including quiet speech, still reaches server VAD.
-    if energy > 180 * 180 {
+    if level.isVoiced(pcm, speaking: heardSpeech, minimum: 180) {
       heardSpeech = true
       quietSamples = 0
     } else if heardSpeech {
@@ -202,7 +238,8 @@ struct GeminiMicrophoneInput {
 
   let explicit: Bool
   private let silenceMs: Int
-  private let threshold: Int64
+  private let threshold: Double
+  private var level = MicrophoneSpeechLevel()
   private var boundary = MicrophoneTurnBoundary()
   private var prefix = Data()
   private var speech = Data()
@@ -225,13 +262,7 @@ struct GeminiMicrophoneInput {
     }
     let samples = pcm.count / 2
     guard samples > 0 else { return Output() }
-    let energy = pcm.withUnsafeBytes { raw in
-      (0..<samples).reduce(Int64(0)) { total, i in
-        let value = Int64(raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
-        return total + value * value
-      } / Int64(samples)
-    }
-    let voiced = energy > threshold * threshold
+    let voiced = level.isVoiced(pcm, speaking: speaking, minimum: threshold)
     var result = Output()
     if !speaking {
       prefix.append(pcm)
