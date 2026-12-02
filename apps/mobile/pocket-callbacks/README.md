@@ -13,3 +13,16 @@ Run the repeatable service scenario with `python3 scenario.py`. It uses an isola
 Run the named OpenTunnel client profile and Caddy as launch agents on the Mac that runs T3. Create a named OpenTunnel route to `127.0.0.1:37892` with `--proxy-protocol v2`. Store that route’s exact hostname in `$POCKET_DATA/tunnel/host` and set `POCKET_PUBLIC_HOST` to it in Caddy’s environment. Run Caddy with the adjacent Caddyfile. T3 listens on port 3773 and the companion on port 37891. The gateway forwards the mobile routes and strips incoming identity headers. Keep the companion off public listeners.
 
 Set `T3_POCKET_CALLBACK_URL=https://<hostname>/pocket/callback` and `T3_POCKET_CALLBACK_ENVIRONMENT_ID` to the Mac’s T3 environment ID during iOS prebuild. In the app, add a route to the existing environment using a fresh T3 pairing QR for the HTTPS origin. When scheduling, the app signs a session request for that origin with its paired device key. The Mac checks the live T3 session and grants one credential for that callback. The phone keeps it in device-only Keychain alongside the callback ticket. The Mac stores its digest and checks the session’s scopes, expiration and revocation before each operation and ring.
+
+## Internal iPhone build
+
+From a fresh worktree with the frozen workspace dependencies installed, run
+`apps/mobile/pocket-callbacks/build-internal-ios.sh BUILD /absolute/path/to/new-output`.
+Use the next build number from App Store Connect. The script exports a signed internal-only
+IPA with the personal bundle ID, disables upstream OTA updates, and reads both callback
+settings from the Mini’s release.env. The archive and export use local signing assets.
+The script stops after export.
+
+The native dependency resolutions used for this build are in `ios-release/`.
+When upstream changes a native dependency, regenerate the affected lock in a fresh
+prebuild and review the resolution changes before archiving.

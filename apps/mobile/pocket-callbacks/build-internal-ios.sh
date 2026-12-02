@@ -43,9 +43,13 @@ JS
 if ! /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes' ios/T3Code/Info.plist | grep -Fq com.costas.t3code.voice; then
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes: string com.costas.t3code.voice' ios/T3Code/Info.plist
 fi
-(cd ios && pod install)
+cp pocket-callbacks/ios-release/Podfile.lock ios/Podfile.lock
+(cd ios && pod install --deployment)
+swiftpm=ios/T3Code.xcworkspace/xcshareddata/swiftpm
+mkdir -p "$swiftpm"
+cp pocket-callbacks/ios-release/Package.resolved "$swiftpm/Package.resolved"
 "$helper" -workspace ios/T3Code.xcworkspace -scheme T3Code -configuration Release \
-  -destination 'generic/platform=iOS' -derivedDataPath "$output/DerivedData" \
+  -destination 'generic/platform=iOS' -onlyUsePackageVersionsFromResolvedFile -derivedDataPath "$output/DerivedData" \
   -archivePath "$output/T3Code.xcarchive" -resultBundlePath "$output/archive.xcresult" archive
 python3 - "$output/ExportOptions.plist" <<'PY'
 import os
