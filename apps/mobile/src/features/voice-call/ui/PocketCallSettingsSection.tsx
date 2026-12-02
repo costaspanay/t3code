@@ -12,7 +12,6 @@ import { cn } from "../../../lib/cn";
 import { SettingsSection } from "../../settings/components/SettingsSection";
 import type { VadSensitivity } from "../core/types";
 import {
-  VOICE_CALL_LIVE_MODELS,
   VOICE_CALL_VOICES,
   clearVoiceCallApiKey,
   saveVoiceCallApiKey,
@@ -24,7 +23,7 @@ import { pocketAudioDiagnostics } from "../native/nativeLiveVoiceClient";
 import { useVoiceCall } from "./voiceCallContext";
 import { pocketCallActive } from "./voiceCallStore";
 
-const DELEGATOR_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
+import { GeminiModelMenus, GeminiVoiceLibrary } from "./GeminiCatalogSettings";
 
 function Chip(props: {
   readonly label: string;
@@ -62,52 +61,6 @@ function RowBlock(props: { readonly separated?: boolean; readonly children: Reac
   );
 }
 
-function ModelField(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly presets: readonly string[];
-  readonly onSave: (model: string) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    const next = draft?.trim();
-    setDraft(null);
-    if (next && next !== props.value) props.onSave(next);
-  };
-  return (
-    <View className="gap-2">
-      <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-        {props.label}
-      </Text>
-      <AppTextInput
-        accessibilityLabel={props.label}
-        value={draft ?? props.value}
-        onChangeText={setDraft}
-        onEndEditing={commit}
-        onSubmitEditing={commit}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-        returnKeyType="done"
-        className="min-h-11 py-2 text-sm"
-      />
-      <View className="flex-row flex-wrap gap-2">
-        {props.presets.map((model) => (
-          <Chip
-            key={model}
-            label={model}
-            selected={props.value === model}
-            onPress={() => {
-              setDraft(null);
-              if (model !== props.value) props.onSave(model);
-            }}
-          />
-        ))}
-      </View>
-    </View>
-  );
-}
-
 export function PocketCallSettingsSection() {
   const gt = useGT();
   const call = useVoiceCall();
@@ -116,6 +69,7 @@ export function PocketCallSettingsSection() {
   const [keyDraft, setKeyDraft] = useState("");
   const [savingKey, setSavingKey] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const [keyRevision, setKeyRevision] = useState(0);
   const inCall = pocketCallActive(call.snapshot.phase);
 
   // A collapsed editor must not keep a typed key in memory.
@@ -135,6 +89,7 @@ export function PocketCallSettingsSection() {
     setSavingKey(true);
     saveVoiceCallApiKey(keyDraft)
       .then(() => {
+        setKeyRevision((n) => n + 1);
         setKeyDraft("");
         setEditingKey(false);
       })
@@ -264,6 +219,14 @@ export function PocketCallSettingsSection() {
             />
           ))}
         </View>
+        {preferences.liveModel.replace(/^models\//u, "").startsWith("gemini-4-live") && (
+          <GeminiVoiceLibrary
+            key={keyRevision}
+            configured={call.isConfigured}
+            voice={preferences.voiceName}
+            save={(voiceName) => save({ voiceName })}
+          />
+        )}
       </RowBlock>
 
       <RowBlock separated>
@@ -307,17 +270,11 @@ export function PocketCallSettingsSection() {
       </Pressable>
       {advanced ? (
         <RowBlock>
-          <ModelField
-            label={gt`Live model`}
-            value={preferences.liveModel}
-            presets={VOICE_CALL_LIVE_MODELS}
-            onSave={(liveModel) => save({ liveModel })}
-          />
-          <ModelField
-            label={gt`Delegator model`}
-            value={preferences.delegatorModel}
-            presets={DELEGATOR_MODELS}
-            onSave={(delegatorModel) => save({ delegatorModel })}
+          <GeminiModelMenus
+            key={keyRevision}
+            configured={call.isConfigured}
+            preferences={preferences}
+            save={save}
           />
         </RowBlock>
       ) : null}

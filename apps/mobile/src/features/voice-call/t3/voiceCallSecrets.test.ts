@@ -106,3 +106,29 @@ it("falls back on unavailable Keychain reads and can recover without pretending 
     registry.dispose();
   }
 });
+
+it("upgrades the saved legacy default once and preserves a later intentional switch back", async () => {
+  const entries = storage();
+  const registry = AtomRegistry.make();
+  try {
+    entries.set(
+      "t3code.voice-call.preferences.v1",
+      JSON.stringify({
+        liveModel: "gemini-3.8-live",
+        voiceName: "Kore",
+        delegatorModel: "my-delegator",
+      }),
+    );
+    await expect(loadVoiceCallSettings(registry)).resolves.toMatchObject({
+      liveModel: "gemini-4-live",
+      voiceName: "Kore",
+      delegatorModel: "my-delegator",
+    });
+    await saveVoiceCallPreferences({ liveModel: "gemini-3.8-live" }, registry);
+    await expect(loadVoiceCallSettings(registry)).resolves.toMatchObject({
+      liveModel: "gemini-3.8-live",
+    });
+  } finally {
+    registry.dispose();
+  }
+});

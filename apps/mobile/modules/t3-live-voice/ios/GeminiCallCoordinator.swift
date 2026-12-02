@@ -191,6 +191,9 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   private var receivedCaptions = 0
   private var sessionReady = false
   private var graphRoute: [String] = []
+  private var diagnosticModel = ""
+  private var diagnosticMicMode = "—"
+  private var recordedTurnOpen = false
   private var diagnosticInput = ""
   private var diagnosticRoute = "—"
 
@@ -198,6 +201,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     queue.sync {
       ["Output route: " + diagnosticRoute,
        "Call microphone: " + diagnosticInput,
+       "Live model: " + diagnosticModel,
+       "Microphone delivery: " + diagnosticMicMode,
        "Last audio event: " + lastAudioEvent,
        "Audio graph rebuilds: " + String(rebuiltGraphs),
        "Gemini setup accepted: " + (sessionReady ? "yes" : "no"),
@@ -336,7 +341,11 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       if let socket = self.attachedSocket {
         let final = socket.microphone.finish()
         for message in final.messages { self.send(message, on: socket) }
-        if socket.microphone.explicit && final.finished { self.submittedTurns += 1 }
+        if socket.microphone.explicit && final.finished {
+          self.submittedTurns += 1
+          self.recordedTurnOpen = false
+          self.diagnosticMicMode = "Waiting for speech"
+        }
         self.audio.setReplyDucked(false)
       }
       self.trySwap()
@@ -385,6 +394,9 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     audio.resetReplyCounters()
     rebuiltGraphs = 0
     lastAudioEvent = "Starting"
+    diagnosticModel = config.modelResourceName
+    diagnosticMicMode = "Awaiting setup"
+    recordedTurnOpen = false
     micBytes = 0
     nonzeroPackets = 0
     submittedTurns = 0
@@ -572,7 +584,9 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   }
 
   private func redact(_ text: String) -> String {
-    SecretRedactor.redact(text, secret: redactionSecret)
+    let safe = SecretRedactor.redact(text, secret: redactionSecret)
+    guard let voice = config?.voiceName, voice.hasPrefix("voicekey_") else { return safe }
+    return safe.replacingOccurrences(of: voice, with: "[redacted]")
   }
 
   // MARK: Phase
@@ -890,6 +904,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     audio.setReplyDucked(false)
     socket.attached = true
     sessionReady = true
+    diagnosticMicMode = socket.microphone.explicit ? "Waiting for speech" : "Realtime stream"
+    recordedTurnOpen = false
     diagnosticInput = audioSession.inputDescription
     diagnosticRoute = audioSession.currentRouteInfo().route
     socket.lastInboundAt = ProcessInfo.processInfo.systemUptime
@@ -1199,6 +1215,10 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     // Only realtime packets can be dropped. Explicit turns are ordered and sent once.
     guard socket.microphone.explicit || socket.audioSendsInFlight < Self.maxAudioSendsInFlight else { return }
     let delivery = socket.microphone.consume(pcm)
+    if socket.microphone.explicit, recordedTurnOpen != socket.microphone.speaking {
+      recordedTurnOpen = socket.microphone.speaking
+      diagnosticMicMode = recordedTurnOpen ? "Recording an open turn" : "Waiting for speech"
+    }
     if delivery.started {
       // Local onset can be noise. Keep inbound audio audible until Gemini confirms interruption.
       audio.setReplyDucked(true)

@@ -6,6 +6,7 @@ export type VoiceCallPreferences = Omit<VoiceSettings, "apiKey">;
 
 export const VOICE_CALL_VOICES = ["Aoede", "Puck", "Charon", "Kore", "Fenrir"] as const;
 export const VOICE_CALL_LIVE_MODELS = [
+  "gemini-4-live",
   "gemini-3.8-live",
   "gemini-2.5-flash-native-audio-preview-12-2025",
 ] as const;
@@ -75,11 +76,20 @@ function normalizePreferences(value: Partial<VoiceCallPreferences>): VoiceCallPr
 function parsePreferences(raw: string | null): VoiceCallPreferences {
   if (raw === null) return DEFAULT_VOICE_CALL_PREFERENCES;
   try {
-    const data = JSON.parse(raw) as Partial<VoiceCallPreferences> | null;
+    const data = JSON.parse(raw) as
+      | (Partial<VoiceCallPreferences> & { modelVersion?: number })
+      | null;
+    if (data?.modelVersion === undefined && data?.liveModel === "gemini-3.8-live") {
+      return normalizePreferences({ ...data, liveModel: DEFAULT_VOICE_CALL_PREFERENCES.liveModel });
+    }
     return normalizePreferences(data ?? {});
   } catch {
     return DEFAULT_VOICE_CALL_PREFERENCES;
   }
+}
+
+export function readGeminiCatalogKey(): Promise<string> {
+  return serialized(async () => (await (await secureStorage()).read(API_KEY))?.trim() ?? "");
 }
 
 /** The API key stays outside reactive state and is returned only to the caller starting a call. */
@@ -146,7 +156,7 @@ export function saveVoiceCallPreferences(
         ...parsePreferences(await store.read(PREFERENCES_KEY)),
         ...patch,
       });
-      await store.write(PREFERENCES_KEY, JSON.stringify(next));
+      await store.write(PREFERENCES_KEY, JSON.stringify({ ...next, modelVersion: 2 }));
     } catch {
       throw new Error("Could not save voice call preferences.");
     }

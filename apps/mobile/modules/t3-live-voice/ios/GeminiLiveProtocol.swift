@@ -317,7 +317,11 @@ enum GeminiLiveCommand {
   static func setup(_ config: GeminiLiveConfig, resumptionHandle: String?) -> String {
     var generation: [String: Any] = ["responseModalities": ["AUDIO"]]
     if !config.voiceName.isEmpty {
-      generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": config.voiceName]]]
+      if config.voiceName.hasPrefix("voice_") || config.voiceName.hasPrefix("voicekey_") {
+        generation["speechConfig"] = ["voiceConfig": ["voice": config.voiceName]]
+      } else {
+        generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": config.voiceName]]]
+      }
     }
     var detection: [String: Any] = ["disabled": false, "silenceDurationMs": config.silenceDurationMs]
     switch config.vadSensitivity {
