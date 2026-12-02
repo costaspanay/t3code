@@ -1,5 +1,8 @@
 import AVFoundation
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct AudioRouteInfo: Equatable {
   let route: String
@@ -20,6 +23,7 @@ final class AudioSessionOwner: @unchecked Sendable {
   var onInterruptionEnded: ((_ shouldResume: Bool, _ tag: Int) -> Void)?
   /// `deviceChanged` is true when a headset or speaker arrived or left.
   var onRouteChange: ((_ deviceChanged: Bool, _ tag: Int) -> Void)?
+  var onForeground: ((_ tag: Int) -> Void)?
   var onMediaServicesReset: ((_ tag: Int) -> Void)?
 
   /// The session is process-wide and outlives this owner (Expo can recreate the module), so the
@@ -204,6 +208,11 @@ final class AudioSessionOwner: @unchecked Sendable {
   private func installObservers(tag: Int) {
     removeObservers()
     let center = NotificationCenter.default
+    #if canImport(UIKit)
+      observers.append(center.addObserver(
+        forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+      ) { [weak self] _ in self?.onForeground?(tag) })
+    #endif
     observers.append(center.addObserver(
       forName: AVAudioSession.interruptionNotification, object: session, queue: nil
     ) { [weak self] note in

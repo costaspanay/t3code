@@ -228,15 +228,17 @@ final class VoiceAudioEngine: @unchecked Sendable {
 
   // MARK: Playback
 
-  /// Schedules 24 kHz mono little-endian Int16 PCM. Returns true when this started playback.
+  enum ScheduleResult { case started, queued, graphStopped, invalidBuffer }
+
+  /// A running player and a stopped graph need different handling at the call boundary.
   @discardableResult
-  func enqueue(_ pcm: Data) -> Bool {
-    guard isRunning, let engine, engine.isRunning, let player else { return false }
+  func enqueue(_ pcm: Data) -> ScheduleResult {
+    guard isRunning, let engine, engine.isRunning, let player else { return .graphStopped }
     let frames = pcm.count / 2
     guard frames > 0,
       let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(frames)),
       let channel = buffer.floatChannelData?[0]
-    else { return false }
+    else { return .invalidBuffer }
     pcm.withUnsafeBytes { raw in
       for index in 0..<frames {
         let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: index * 2, as: Int16.self))
@@ -259,7 +261,7 @@ final class VoiceAudioEngine: @unchecked Sendable {
       self?.onBufferPlayed?(generation, tag)
     }
     if !player.isPlaying { player.play() }
-    return started
+    return started ? .started : .queued
   }
 
   /// Keep duplex audio audible while the user starts talking. Server-confirmed barge-in

@@ -57,7 +57,7 @@ private final class LiveSocket: @unchecked Sendable {
   var recoveredSilentInput = false
   var replyExpectedSince: TimeInterval?
   var lastCaptureAt: TimeInterval = 0
-  var attemptedCaptureRecovery = false
+  var captureRecoveryCount = 0
   var audioSendsInFlight = 0
   /// Monotonic times (`systemUptime`) for liveness.
   var lastInboundAt: TimeInterval
@@ -185,6 +185,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   private var nonzeroPackets = 0
   private var submittedTurns = 0
   private var receivedAudioBytes = 0
+  private var lastAudioEvent = "Starting"
+  private var rebuiltGraphs = 0
   private var playedBuffers = 0
   private var receivedCaptions = 0
   private var sessionReady = false
@@ -196,6 +198,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     queue.sync {
       ["Output route: " + diagnosticRoute,
        "Call microphone: " + diagnosticInput,
+       "Last audio event: " + lastAudioEvent,
+       "Audio graph rebuilds: " + String(rebuiltGraphs),
        "Gemini setup accepted: " + (sessionReady ? "yes" : "no"),
        "Captured PCM bytes: " + String(micBytes),
        "Non-silent microphone packets: " + String(nonzeroPackets),
@@ -226,6 +230,12 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   /// iOS handed audio back (or the route or configuration changed) but the rebuild has not stuck yet.
   private var awaitingAudioRecovery = false
   private var audioRecoveryAttempts = 0
+  private var forceRecoveryPending = false
+  // Gemini can finish a whole reply while iOS is renegotiating its audio graph.
+  private static let pendingReplySeconds: TimeInterval = 8
+  private static let pendingReplyLimit = 24_000 * 2 * Int(pendingReplySeconds)
+  private var pendingReply = Data()
+  private var pendingReplySince: TimeInterval = 0
 
   private var nextSocketID = 1
   private var active: LiveSocket?
@@ -312,6 +322,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       self.audio.setMuted(muted)
       self.active?.lastSignalAt = ProcessInfo.processInfo.systemUptime
       self.active?.lastCaptureAt = ProcessInfo.processInfo.systemUptime
+      self.active?.captureRecoveryCount = 0
       self.active?.replyExpectedSince = nil
       guard self.running, muted else { return }
       self.flushUserTurn()
@@ -365,6 +376,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     epoch += 1
     let callEpoch = epoch
     audio.resetReplyCounters()
+    rebuiltGraphs = 0
+    lastAudioEvent = "Starting"
     micBytes = 0
     nonzeroPackets = 0
     submittedTurns = 0
@@ -464,6 +477,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     standbyRetryWork = nil
     reconnectWork = nil
     recoveryWork = nil
+    forceRecoveryPending = false
+    pendingReply.removeAll()
     pingTimer?.cancel()
     pingTimer = nil
     // Stop sending first, so nothing more leaves the microphone while a cue finishes.
@@ -817,7 +832,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       receivedAudioBytes += pcm.count
       guard pcm.count >= 4 else { return }
       modelTurnActive = true
-      if audio.enqueue(pcm) { playbackChanged(true) }
+      playReply(pcm)
     case .outputTranscription(let text, let finished):
       receivedCaptions += 1
       appendAssistantText(text)
@@ -913,6 +928,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   /// Tool calls stay keyed to the socket that asked; once it is no longer active their results
   /// arrive as attributed context instead.
   private func retireSessionState() {
+    pendingReply.removeAll()
     flushUserTurn()
     flushAssistantTurn()
     modelTurnActive = false
@@ -1075,7 +1091,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       return
     }
     guard running, let standby, standby.ready, let active else { return }
-    let idle = !assistantSpeaking
+    let idle = pendingReply.isEmpty && !assistantSpeaking
       && !modelTurnActive
       && !userTurnOpen
       && !active.microphone.speaking
@@ -1108,11 +1124,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   private func checkLiveness(of socket: LiveSocket) {
     let now = ProcessInfo.processInfo.systemUptime
     if !muted, !audioUnavailable {
-      if now - socket.lastCaptureAt > 6, !socket.attemptedCaptureRecovery {
-        socket.attemptedCaptureRecovery = true
-        scheduleAudioRecovery(force: true)
-        emit("liveVoiceError", ["message": "No microphone audio arrived. Reconnecting the microphone.", "fatal": false])
-      }
+      guard checkMicrophoneCapture(socket, at: now) else { return }
       if now - socket.lastSignalAt > 5, !socket.recoveredSilentInput {
         socket.recoveredSilentInput = true
         audio.useUnprocessedInput()
@@ -1151,13 +1163,27 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     }
   }
 
+  private func checkMicrophoneCapture(_ socket: LiveSocket, at now: TimeInterval) -> Bool {
+    guard now - socket.lastCaptureAt > 6 else { return true }
+    guard socket.captureRecoveryCount < Self.maxAudioRecoveryAttempts else {
+      lastAudioEvent = "No microphone buffers after audio recovery"
+      fail(.audioUnavailable(lastAudioEvent))
+      return false
+    }
+    socket.lastCaptureAt = now
+    socket.captureRecoveryCount += 1
+    scheduleAudioRecovery(force: true)
+    emit("liveVoiceError", ["message": "No microphone audio arrived. Reconnecting the microphone.", "fatal": false])
+    return true
+  }
+
   // MARK: Conversation
 
   private func forwardCapture(_ pcm: Data) {
     guard running, !muted, !audioUnavailable, let socket = attachedSocket else { return }
     let now = ProcessInfo.processInfo.systemUptime
     socket.lastCaptureAt = now
-    socket.attemptedCaptureRecovery = false
+    socket.captureRecoveryCount = 0
     micBytes += pcm.count
     if pcm.contains(where: { $0 != 0 }) {
       nonzeroPackets += 1
@@ -1208,6 +1234,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   }
 
   private func bargeIn() {
+    pendingReply.removeAll()
     if audio.flushPlayback() { playbackChanged(false) }
     announceUserSpeech()
   }
@@ -1369,15 +1396,24 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       }
     }
     audioSession.onInterruptionEnded = { [weak self] _, tag in
-      guard let self else { return }
-      // A pocket call should come back after a phone call even without `shouldResume`.
-      self.queue.async {
-        guard self.epoch == tag, self.running, self.osInterrupted else { return }
-        self.osInterrupted = false
-        self.awaitingAudioRecovery = true
-        self.audioRecoveryAttempts = 0
-        self.scheduleAudioRecovery(force: true)
+      self?.resumeInterruptedAudio(tag: tag, probeSession: false)
+    }
+    audioSession.onForeground = { [weak self] tag in
+      self?.resumeInterruptedAudio(tag: tag, probeSession: true)
+    }
+  }
+
+  private func resumeInterruptedAudio(tag: Int, probeSession: Bool) {
+    queue.async {
+      guard self.epoch == tag, self.running, self.osInterrupted else { return }
+      // iOS may omit the end notification. On foreground, only resume if iOS grants audio again.
+      if probeSession {
+        do { try self.audioSession.reactivate() } catch { return }
       }
+      self.osInterrupted = false
+      self.awaitingAudioRecovery = true
+      self.audioRecoveryAttempts = 0
+      self.scheduleAudioRecovery(force: true)
     }
   }
 
@@ -1393,7 +1429,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
         guard !self.osInterrupted, self.urlSession != nil else { return }
         // Compare the settled inputs and outputs even if AVAudioEngine kept running at
         // the same sample rate. Repeated notifications for the same route are harmless.
-        self.scheduleAudioRecovery(force: self.awaitingAudioRecovery, charged: !deviceChanged)
+        self.scheduleAudioRecovery(force: self.awaitingAudioRecovery)
       }
     }
     audioSession.onMediaServicesReset = { [weak self] tag in
@@ -1408,6 +1444,46 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     }
   }
 
+  private func playReply(_ pcm: Data) {
+    if !audioUnavailable && pendingReply.isEmpty {
+      do {
+        try scheduleReply(pcm)
+        return
+      } catch {
+        lastAudioEvent = error.localizedDescription
+      }
+    }
+    let now = ProcessInfo.processInfo.systemUptime
+    if pendingReply.isEmpty || now - pendingReplySince > Self.pendingReplySeconds {
+      pendingReply.removeAll()
+      pendingReplySince = now
+    }
+    pendingReply.append(pcm.suffix(Self.pendingReplyLimit))
+    if pendingReply.count > Self.pendingReplyLimit {
+      pendingReply.removeFirst(pendingReply.count - Self.pendingReplyLimit)
+    }
+    guard !osInterrupted else { return }
+    awaitingAudioRecovery = true
+    emitPhaseIfChanged()
+    scheduleAudioRecovery(force: true)
+  }
+
+  private func scheduleReply(_ pcm: Data) throws {
+    switch audio.enqueue(pcm) {
+    case .started: playbackChanged(true)
+    case .queued: break
+    case .graphStopped: throw GeminiCallError.audioUnavailable("Reply arrived on a stopped audio graph.")
+    case .invalidBuffer: throw GeminiCallError.audioUnavailable("Could not allocate the reply audio buffer.")
+    }
+  }
+
+  private func drainPendingReply() throws {
+    if !pendingReply.isEmpty, ProcessInfo.processInfo.systemUptime - pendingReplySince <= Self.pendingReplySeconds {
+      try scheduleReply(pendingReply)
+    }
+    pendingReply.removeAll()
+  }
+
   private func playbackChanged(_ playing: Bool) {
     guard running, assistantSpeaking != playing else { return }
     assistantSpeaking = playing
@@ -1418,6 +1494,9 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   private func interruptionBegan() {
     guard running, !osInterrupted else { return }
     osInterrupted = true
+    lastAudioEvent = "Audio session interrupted"
+    forceRecoveryPending = false
+    pendingReply.removeAll()
     awaitingAudioRecovery = false
     audioRecoveryAttempts = 0
     recoveryWork?.cancel()
@@ -1430,19 +1509,22 @@ final class GeminiCallCoordinator: @unchecked Sendable {
 
   /// Route changes, configuration changes and the end of an interruption tend to arrive together,
   /// so they share one short-delayed rebuild.
-  private func scheduleAudioRecovery(force: Bool, delay: TimeInterval = 0.25, charged: Bool = true) {
-    recoveryWork?.cancel()
+  private func scheduleAudioRecovery(force: Bool, delay: TimeInterval = 0.25) {
+    forceRecoveryPending = forceRecoveryPending || force
+    guard recoveryWork == nil else { return }
     let callEpoch = epoch
     let work = DispatchWorkItem { [weak self] in
       guard let self, self.epoch == callEpoch, self.running else { return }
       self.recoveryWork = nil
-      self.recoverAudio(force: force, charged: charged)
+      let force = self.forceRecoveryPending
+      self.forceRecoveryPending = false
+      self.recoverAudio(force: force)
     }
     recoveryWork = work
     queue.asyncAfter(deadline: .now() + delay, execute: work)
   }
 
-  private func recoverAudio(force: Bool, charged: Bool) {
+  private func recoverAudio(force: Bool) {
     guard running, !osInterrupted else { return }
     guard force || awaitingAudioRecovery || graphRoute != audioSession.routeSignature || audio.needsRestart || !audio.isRunning else { return }
     do {
@@ -1452,10 +1534,13 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       try audio.restart(bluetoothInput: audioSession.usesBluetoothMic)
       diagnosticInput = audioSession.inputDescription
       diagnosticRoute = audioSession.currentRouteInfo().route
-      // Assistant audio queued before the rebuild is gone either way.
+      // The old player was discarded. Only resubmit PCM that never reached it.
       playbackChanged(false)
+      try drainPendingReply()
       awaitingAudioRecovery = false
       audioRecoveryAttempts = 0
+      rebuiltGraphs += 1
+      lastAudioEvent = "Audio graph restarted"
       emitPhaseIfChanged()
       emit("routeChanged", audioSession.currentRouteInfo().dictionary)
     } catch {
@@ -1463,7 +1548,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       audio.stop()
       playbackChanged(false)
       awaitingAudioRecovery = true
-      if charged { audioRecoveryAttempts += 1 }
+      audioRecoveryAttempts += 1
+      lastAudioEvent = "Recovery failed: " + redact(error.localizedDescription)
       emitPhaseIfChanged()
       let message = redact(error.localizedDescription)
       guard audioRecoveryAttempts < Self.maxAudioRecoveryAttempts else {
