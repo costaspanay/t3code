@@ -294,11 +294,18 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   // MARK: Public API (any thread)
 
   func start(_ options: [String: Any]) async throws {
-    let config = try GeminiLiveConfig(options: options)
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      queue.async {
-        self.begin(config) { continuation.resume(with: $0) }
-      }
+      start(options) { continuation.resume(with: $0) }
+    }
+  }
+
+  /// Enqueues startup before returning, in order with control changes such as setMuted.
+  func start(_ options: [String: Any], completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+    do {
+      let config = try GeminiLiveConfig(options: options)
+      queue.async { self.begin(config, completion: completion) }
+    } catch {
+      completion(.failure(error))
     }
   }
 
