@@ -320,3 +320,91 @@ it("reads a named thread and steers it hands-free while speech continues, withou
     vi.useRealTimers();
   }
 });
+
+it("answers a status round once, including parallel lookups, a retried lookup and a cancelled sibling", async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, transport, workspace, native } = setup();
+    let status = "Build is running.";
+    workspace.listThreads.mockResolvedValue([thread]);
+    workspace.readThread.mockImplementation(async () => ({
+      summary: thread,
+      messages: [{ role: "assistant", text: status, createdAt: 1 }],
+      pendingRequests: [],
+    }));
+    const ask = () => {
+      native({ type: "userSpeechStarted", timestamp: 0 });
+      native({ type: "inputTranscript", text: "What's happening?", finished: true });
+    };
+    const lookup = (name: string, callId: string) =>
+      native({
+        type: "toolCall",
+        name,
+        callId,
+        argsJson: name === "read_thread" ? '{"viewed":true}' : "{}",
+      });
+    await call.start(settings);
+    native({ type: "phase", phase: "connected" });
+    ask();
+    lookup("list_threads", "list");
+    lookup("read_thread", "read");
+    lookup("list_threads", "cancelled");
+    native({ type: "toolCallCancelled", callIds: ["cancelled"] });
+    await vi.advanceTimersByTimeAsync(0);
+    lookup("read_thread", "retry");
+    await vi.advanceTimersByTimeAsync(0);
+    status = "Build passed.";
+    lookup("read_thread", "change");
+    await vi.advanceTimersByTimeAsync(0);
+    ask();
+    lookup("read_thread", "followup");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      transport.sendToolResponse.mock.calls.map(([id, , , scheduling]) => [id, scheduling]),
+    ).toEqual([
+      ["list", "SILENT"],
+      ["read", "WHEN_IDLE"],
+      ["retry", "SILENT"],
+      ["change", "WHEN_IDLE"],
+      ["followup", "WHEN_IDLE"],
+    ]);
+    expect(JSON.parse(transport.sendToolResponse.mock.calls[3]![2]).data.messages[0].text).toBe(
+      "Build passed.",
+    );
+    expect(transport.injectContext).not.toHaveBeenCalled();
+    await call.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("recovers parallel status results across a reconnect with only one request to speak", async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, transport, workspace, native } = setup();
+    workspace.listThreads.mockResolvedValue([thread]);
+    workspace.searchThreads.mockResolvedValue([thread]);
+    await call.start(settings);
+    native({ type: "phase", phase: "connected" });
+    native({ type: "toolCall", callId: "l", name: "list_threads", argsJson: "{}" });
+    native({
+      type: "toolCall",
+      callId: "s",
+      name: "search_threads",
+      argsJson: '{"query":"Mirror"}',
+    });
+    // Lose the socket after the first result, while the search is still executing.
+    workspace.searchThreads.mockImplementationOnce(async () => {
+      native({ type: "phase", phase: "reconnecting" });
+      return [thread];
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    native({ type: "phase", phase: "connected" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(transport.sendToolResponse).not.toHaveBeenCalled();
+    expect(transport.injectContext.mock.calls.map(([, speak]) => speak)).toEqual([false, true]);
+    await call.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
