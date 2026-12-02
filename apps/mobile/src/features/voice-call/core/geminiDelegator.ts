@@ -28,6 +28,8 @@ export interface GeminiDelegationInput {
   readonly conversationTail?: string;
   readonly signal?: AbortSignal;
   readonly onThreadTouched?: (thread: T3ThreadRef) => void;
+  readonly mutationCache?: VoiceMutationCache;
+  readonly onSelected?: (thread: T3ThreadSummary) => void;
   readonly onThreadRead?: (thread: T3ThreadRef, latestAssistantText: string) => void;
 }
 
@@ -49,8 +51,18 @@ type ToolResult = {
   readonly result: unknown;
   readonly ok: boolean;
   readonly spokenReceipt?: string;
-  readonly target?: T3ThreadRef & { readonly projectId: string };
+  readonly target?: T3ThreadSummary;
 };
+export type VoiceMutationCache = Map<string, Promise<ToolResult>>;
+type WorkspaceToolInput = Pick<
+  GeminiDelegationInput,
+  | "configureCallback"
+  | "mutationCache"
+  | "viewedThread"
+  | "signal"
+  | "onThreadTouched"
+  | "onThreadRead"
+>;
 type ExecutedTool = {
   readonly name: string;
   readonly target: Partial<T3ThreadRef> & {
@@ -205,7 +217,7 @@ function mutationReceipt(
   result: unknown,
   spokenReceipt: string,
 ): ToolResult {
-  return { ok, result, spokenReceipt, target: { ...ref(thread), projectId: thread.projectId } };
+  return { ok, result, spokenReceipt, target: thread };
 }
 
 function finishDelegation(
@@ -331,6 +343,7 @@ export class GeminiDelegator {
                   : failure.spokenMessage,
               };
             }
+            if (result.ok && result.target) input.onSelected?.(result.target);
             if (MUTATIONS.has(call.name)) mutations.set(key, result);
             executed.push({
               name: call.name,
@@ -442,9 +455,46 @@ export class GeminiDelegator {
     };
   }
 
-  private async execute(
+  execute(
     call: ToolCall,
-    input: GeminiDelegationInput,
+    input: WorkspaceToolInput,
+    pendingRequests: Map<string, readonly T3PendingRequest[]>,
+  ): Promise<ToolResult> {
+    const thread = target(call.args, input.viewedThread);
+    if (
+      input.mutationCache &&
+      [
+        "read_thread",
+        "send_message",
+        "set_callback",
+        "interrupt_thread",
+        "answer_request",
+        "switch_model",
+        "open_thread",
+        "list_models",
+      ].includes(call.name) &&
+      (!thread.threadId || !thread.environmentId)
+    ) {
+      throw new Error("A scoped target is required");
+    }
+    const run = () => this.executeWorkspaceTool(call, input, pendingRequests);
+    if (!input.mutationCache || (call.name !== "send_message" && call.name !== "set_callback"))
+      return run();
+    const action =
+      call.name === "send_message"
+        ? [required(call.args.text), call.args.delivery === "queue" ? "queue" : "steer"]
+        : [required(call.args.trigger)];
+    const key = JSON.stringify([call.name, thread.environmentId, thread.threadId, ...action]);
+    const earlier = input.mutationCache.get(key);
+    if (earlier) return earlier;
+    const pending = run();
+    input.mutationCache.set(key, pending);
+    return pending;
+  }
+
+  private async executeWorkspaceTool(
+    call: ToolCall,
+    input: WorkspaceToolInput,
     pendingRequests: Map<string, readonly T3PendingRequest[]>,
   ): Promise<ToolResult> {
     const { args } = call;
@@ -532,7 +582,7 @@ export class GeminiDelegator {
         return {
           ok: true,
           result,
-          target: { ...ref(result.summary), projectId: result.summary.projectId },
+          target: result.summary,
         };
       }
       case "launch_thread": {

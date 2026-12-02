@@ -2,16 +2,18 @@ import { msg } from "gt-react-native";
 import { m } from "../../../i18n/messages";
 import { LiveContentChunker } from "./contentChunker";
 import { GeminiDelegator } from "./geminiDelegator";
-import type { GeminiDelegationResult } from "./geminiDelegator";
+import type { VoiceMutationCache, GeminiDelegationResult } from "./geminiDelegator";
 import {
   buildLiveVoiceSystemInstruction,
   buildLiveVoiceToolsJson,
   LIVE_DELEGATION_TOOL_NAME,
+  isDirectVoiceTool,
 } from "./prompts";
 import { QuietGate } from "./quietGate";
 import type { QuietGateOptions } from "./quietGate";
 import { ReplyWatch, scopedRequestKey } from "./replyWatch";
 import type { ReplyWatchOptions, SpokenThreadUpdate } from "./replyWatch";
+import { isVoiceWorkspaceError } from "./types";
 import type {
   ActiveDelegation,
   LiveVoiceNativeEvent,
@@ -76,6 +78,10 @@ interface CallSession {
   connectedOnce: boolean;
   socketLive: boolean;
   socket: number;
+  directQueue: Promise<void>;
+  focusedThread: T3ThreadSummary | null;
+  focusRevision: number;
+  mutationCache: VoiceMutationCache;
   nextDelegation: number;
   nextTranscript: number;
 }
@@ -158,6 +164,10 @@ export class VoiceCallController {
       connectedOnce: false,
       socketLive: false,
       socket: 0,
+      directQueue: Promise.resolve(),
+      focusedThread: null,
+      focusRevision: 0,
+      mutationCache: new Map(),
       nextDelegation: 0,
       nextTranscript: 0,
     };
@@ -168,6 +178,7 @@ export class VoiceCallController {
       if (this.session !== session) return;
       try {
         const viewedThread = this.workspace.getViewedThread();
+        session.focusedThread = viewedThread;
         this.publish({ threadTitle: viewedThread?.title });
         if (viewedThread) session.watch.touch(viewedThread);
         const unsubNative = this.transport.subscribe((event) => {
@@ -307,6 +318,7 @@ export class VoiceCallController {
         return;
       }
       case "userSpeechStarted":
+        session.mutationCache = new Map();
         session.transcriptInProgress.delete("user");
         session.gate.noteUserSpeechStarted();
         return;
@@ -398,16 +410,41 @@ export class VoiceCallController {
       ok: false,
     };
     const configureCallback = this.options.configureCallback;
+    const mutationCache = session.mutationCache;
+    if (isDirectVoiceTool(event.name)) {
+      // Serialize target selection and follow-ups in the order received, even when Live calls tools in parallel.
+      const run = session.directQueue.then(() =>
+        this.runDirectTool(session, delegation, event.argsJson, mutationCache),
+      );
+      session.directQueue = run.catch(() => {});
+      await session.directQueue;
+      return;
+    }
     if (args) {
       this.publishDelegations(session);
       if (this.session !== session || delegation.abort.signal.aborted) return;
       try {
         this.transport.playCue("delegating");
+        const revision = ++session.focusRevision;
+        const viewedThread = session.focusedThread;
+        session.focusedThread = null;
+        let selected: T3ThreadSummary | null = null;
+        let multiple = false;
         result = await this.delegator.delegate({
           ...args,
           apiKey: session.settings.apiKey,
           model: session.settings.delegatorModel,
-          viewedThread: this.workspace.getViewedThread(),
+          viewedThread,
+          mutationCache,
+          onSelected: (thread) => {
+            if (
+              selected &&
+              (selected.threadId !== thread.threadId ||
+                selected.environmentId !== thread.environmentId)
+            )
+              multiple = true;
+            selected = thread;
+          },
           ...(configureCallback
             ? {
                 configureCallback: (thread: T3ThreadSummary, trigger: string) =>
@@ -425,6 +462,13 @@ export class VoiceCallController {
           },
           onThreadRead: (thread, text) => delegation.reads.push({ thread, text }),
         });
+        if (
+          session.focusRevision === revision &&
+          !delegation.abort.signal.aborted &&
+          result.ok &&
+          !multiple
+        )
+          session.focusedThread = selected;
       } catch {
         result = { spokenSummary: m(msg("I couldn't confirm that in T3 Code.")), ok: false };
       }
@@ -432,6 +476,93 @@ export class VoiceCallController {
     if (this.session !== session || delegation.abort.signal.aborted) return;
     delegation.result = result;
     session.gate.enqueue({ kind: "answer", dedupKey: delegation.key, delegation, result });
+    this.publishDelegations(session);
+  }
+
+  private async runDirectTool(
+    session: CallSession,
+    delegation: Delegation,
+    raw: string,
+    mutationCache: VoiceMutationCache,
+  ) {
+    const signal = delegation.abort.signal;
+    if (this.session !== session || signal.aborted) return;
+    const name = delegation.name;
+    const revision = ++session.focusRevision;
+    const focus = session.focusedThread;
+    session.focusedThread = null;
+    let result: GeminiDelegationResult & { data?: unknown; untrustedData?: boolean };
+    try {
+      if (session.socket !== delegation.socket) throw new Error("Connection changed");
+      const args: Record<string, unknown> = JSON.parse(raw);
+      if (!args || typeof args !== "object" || Array.isArray(args))
+        throw new Error("Invalid arguments");
+      if (name !== "list_threads" && name !== "search_threads") {
+        let target: T3ThreadRef | null = focus;
+        if ("environmentId" in args || "threadId" in args) {
+          if (
+            args.viewed ||
+            typeof args.threadId !== "string" ||
+            !args.threadId.trim() ||
+            typeof args.environmentId !== "string" ||
+            !args.environmentId.trim()
+          )
+            throw new Error("Both target IDs are required");
+          target = { threadId: args.threadId, environmentId: args.environmentId };
+        } else if (name === "read_thread" && args.viewed === true) {
+          target = this.workspace.getViewedThread();
+        }
+        if (!target) throw new Error("Choose a thread first");
+        args.threadId = target.threadId;
+        args.environmentId = target.environmentId;
+        if (name === "read_thread") args.includeFullLatest ??= true;
+      }
+      const configure = this.options.configureCallback;
+      const receipt = await this.delegator.execute(
+        { name, args },
+        {
+          viewedThread: null,
+          mutationCache,
+          signal,
+          ...(configure
+            ? {
+                configureCallback: (thread, trigger) =>
+                  configure(thread, trigger, session.settings),
+              }
+            : {}),
+          onThreadTouched: (thread) => {
+            if (this.session !== session || signal.aborted) return;
+            this.queueUpdate(session, session.watch.touch(thread));
+            this.workspace.watchThread?.(thread);
+            for (const notice of session.watch.pendingNotices(thread))
+              this.queueUpdate(session, notice);
+          },
+          onThreadRead: (thread, text) => delegation.reads.push({ thread, text }),
+        },
+        new Map(),
+      );
+      if (this.session !== session || signal.aborted) return;
+      if (session.focusRevision === revision && receipt.ok && receipt.target)
+        session.focusedThread = receipt.target;
+      result = {
+        ok: receipt.ok,
+        untrustedData: true,
+        data: receipt.result,
+        spokenSummary: receipt.spokenReceipt ?? "",
+      };
+    } catch (error) {
+      if (this.session !== session || signal.aborted) return;
+      result = {
+        ok: false,
+        spokenSummary: isVoiceWorkspaceError(error)
+          ? error.spokenMessage
+          : "The action could not be confirmed. Check the target thread before continuing.",
+        ...(isVoiceWorkspaceError(error) ? { data: error.candidates, untrustedData: true } : {}),
+      };
+    }
+    const delivery = { kind: "answer" as const, dedupKey: delegation.key, delegation, result };
+    if (session.socketLive && this.snapshot.phase === "connected") this.deliver(session, delivery);
+    else session.gate.enqueue(delivery);
     this.publishDelegations(session);
   }
 
@@ -477,12 +608,17 @@ export class VoiceCallController {
         const { delegation, result } = delivery;
         session.delegations.delete(delegation.key);
         if (delegation.abort.signal.aborted) return;
+        const payload = JSON.stringify(result, (_key, value: unknown) =>
+          typeof value === "string" && session.settings.apiKey
+            ? value.split(session.settings.apiKey).join("[redacted]")
+            : value,
+        );
         if (delegation.socket === session.socket) {
           try {
             this.transport.sendToolResponse(
               delegation.entry.callId,
               delegation.name,
-              JSON.stringify(result),
+              payload,
               "WHEN_IDLE",
             );
             this.noteReadResults(session, delegation, result);
@@ -492,7 +628,10 @@ export class VoiceCallController {
           }
         }
         if (this.session !== session || this.snapshot.phase !== "connected") return;
-        this.inject("delegation answer", result.spokenSummary);
+        this.inject(
+          delegation.name,
+          isDirectVoiceTool(delegation.name) ? payload : JSON.parse(payload).spokenSummary,
+        );
         this.noteReadResults(session, delegation, result);
         return;
       }
