@@ -166,22 +166,32 @@ private struct MicrophoneSpeechLevel {
   private var startupLevels: [Double] = []
   private var startupSamples = 0
   private var speechPeak: Double = 0
+  // Two cascaded 250 Hz high-pass sections at 16 kHz suppress engine and road rumble.
+  // Use their output only to detect turns. Gemini receives the original microphone PCM.
+  private static let lowPassWeight = 1 - exp(-2 * Double.pi * 250 / 16_000)
+  private var firstLowPass = 0.0
+  private var secondLowPass = 0.0
 
   mutating func isVoiced(_ pcm: Data, speaking: Bool, minimum: Double) -> Bool {
     let count = pcm.count / 2
     guard count > 0 else { return false }
     let energy = pcm.withUnsafeBytes { raw in
-      var sum: Int64 = 0
+      var sum = 0.0
       for i in 0..<count {
-        let sample = Int64(raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
-        sum += sample * sample
+        let sample = Double(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self)))
+        firstLowPass += Self.lowPassWeight * (sample - firstLowPass)
+        let firstHighPass = sample - firstLowPass
+        secondLowPass += Self.lowPassWeight * (firstHighPass - secondLowPass)
+        let filtered = firstHighPass - secondLowPass
+        sum += filtered * filtered
       }
-      return Double(sum) / Double(count)
+      return sum / Double(count)
     }
     let rms = sqrt(energy)
     // Bluetooth capture can start with a digital-zero buffer before the real noise floor arrives.
     // The caller already keeps 300 ms of pre-roll, including this short calibration window.
     if ambient == nil {
+      guard rms > 0 else { return false }
       startupSamples += count
       startupLevels.append(rms)
       guard startupSamples >= 2_400 else { return false }
