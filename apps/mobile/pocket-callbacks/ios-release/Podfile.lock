@@ -2776,7 +2776,7 @@ DEPENDENCIES:
   - "ExpoUI (from `../../../node_modules/.pnpm/@expo+ui@58.0.29_patch_hash=2346ac02073363a401e85357e541055e9737bcbc1cdcb63e056cda9368f_0af61a44b7a61429f61ff2d5d7d16cfb/node_modules/@expo/ui/ios`)"
   - "ExpoVideo (from `../../../node_modules/.pnpm/expo-video@58.0.14_patch_hash=d0bd281ebef17c69ab0bb15248c0ade62ef524b9b87ad1cc29bc62085_58696a5537d196ee72005d1c49508361/node_modules/expo-video/ios`)"
   - "ExpoWebBrowser (from `../../../node_modules/.pnpm/expo-web-browser@58.1.0_expo@58.0.26_react-native@0.88.1_@babel+core@7.29.7_supports-co_c980acdb6405e3e482455e1f27926a88/node_modules/expo-web-browser/ios`)"
-  - "ExpoWidgets (from `../../../node_modules/.pnpm/expo-widgets@58.0.29_patch_hash=0a40438807232976d995357bfe457613d93157e824738fe7d4b4d50_0f1e30e842c222f5862299410014d8d7/node_modules/expo-widgets/ios`)"
+  - "ExpoWidgets (from `../../../node_modules/.pnpm/expo-widgets@58.0.29_patch_hash=0fcd32db980ee39ce1cfc303ad5bb93dc66784b697c04a24e1aacd7_536e3ee83df6270d7a41d103c58662d9/node_modules/expo-widgets/ios`)"
   - "EXStructuredHeaders (from `../../../node_modules/.pnpm/expo-structured-headers@58.0.1/node_modules/expo-structured-headers/ios`)"
   - "EXUpdates (from `../../../node_modules/.pnpm/expo-updates@58.0.22_expo-dev-client@58.0.21_expo@58.0.26_react-native@0.88.1_@babel+co_779e053abaf14ceee3ede537bb718265/node_modules/expo-updates/ios`)"
   - "EXUpdatesInterface (from `../../../node_modules/.pnpm/expo-updates-interface@58.0.1_expo@58.0.26/node_modules/expo-updates-interface/ios`)"
@@ -3002,7 +3002,7 @@ EXTERNAL SOURCES:
   ExpoWebBrowser:
     :path: "../../../node_modules/.pnpm/expo-web-browser@58.1.0_expo@58.0.26_react-native@0.88.1_@babel+core@7.29.7_supports-co_c980acdb6405e3e482455e1f27926a88/node_modules/expo-web-browser/ios"
   ExpoWidgets:
-    :path: "../../../node_modules/.pnpm/expo-widgets@58.0.29_patch_hash=0a40438807232976d995357bfe457613d93157e824738fe7d4b4d50_0f1e30e842c222f5862299410014d8d7/node_modules/expo-widgets/ios"
+    :path: "../../../node_modules/.pnpm/expo-widgets@58.0.29_patch_hash=0fcd32db980ee39ce1cfc303ad5bb93dc66784b697c04a24e1aacd7_536e3ee83df6270d7a41d103c58662d9/node_modules/expo-widgets/ios"
   EXStructuredHeaders:
     :path: "../../../node_modules/.pnpm/expo-structured-headers@58.0.1/node_modules/expo-structured-headers/ios"
   EXUpdates:
@@ -3276,7 +3276,7 @@ SPEC CHECKSUMS:
   ExpoUI: 06100040c315a2404646dee1b4d1ba7ffbadfd1d
   ExpoVideo: c5e2fee14f8121f42077e3bf24ce7739ab3b8d9a
   ExpoWebBrowser: f70b404ac8e3a522e0757cb2b64b175e01cc47c5
-  ExpoWidgets: 08e1afa1138180921acbd22fa9a820602fbd6938
+  ExpoWidgets: 8605f653000078bcd0f3518565ec0bfb1252e9a6
   EXStructuredHeaders: d38b81fb2ff838c15bf28135deb247e76293d2b9
   EXUpdates: 43d25293037d061f3e720f4af910d219ea3a6e0d
   EXUpdatesInterface: 1c6a522d0eb0485f4de3fa55d0316288763b3f10
