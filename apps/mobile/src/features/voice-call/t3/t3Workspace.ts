@@ -671,7 +671,12 @@ export function createT3VoiceDelegatorWorkspace(
       status: threadStatus(shell),
       updatedAt: Date.parse(shell.updatedAt) || 0,
       pendingRequestCount: Number(hasPendingApproval(shell)) + Number(shell.hasPendingUserInput),
-      ...(preview ? { lastMessagePreview: clip(preview, 240) } : {}),
+      ...(preview
+        ? {
+            lastMessagePreview: clip(preview, 240),
+            lastMessageRole: shell.source.latestVisibleMessage?.role,
+          }
+        : {}),
     };
   };
 
@@ -957,6 +962,28 @@ export function createT3VoiceDelegatorWorkspace(
 
   return {
     getViewedThreadRef: deps.viewedThread,
+    getOpeningThreads(previousFocus) {
+      const shells = liveShells();
+      const selected = new Set<EnvironmentThreadShell>();
+      for (const ref of [deps.viewedThread(), previousFocus]) {
+        const match =
+          ref &&
+          shells.find((row) => row.id === ref.threadId && row.environmentId === ref.environmentId);
+        if (match) selected.add(match);
+      }
+      const recent = [...shells].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      for (const group of [
+        recent.filter((s) => hasPendingApproval(s) || s.hasPendingUserInput),
+        recent,
+      ]) {
+        for (const row of group) {
+          selected.add(row);
+          if (selected.size === 6) break;
+        }
+        if (selected.size === 6) break;
+      }
+      return Array.from(selected, summarizeThread);
+    },
     getViewedThread() {
       const viewed = deps.viewedThread();
       const shell =

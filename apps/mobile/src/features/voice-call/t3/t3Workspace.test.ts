@@ -86,7 +86,10 @@ function state(
   };
 }
 
-function fixture(initial: EnvironmentThreadState) {
+function fixture(
+  initial: EnvironmentThreadState,
+  shells: readonly EnvironmentThreadShell[] = [shell],
+) {
   const registry = AtomRegistry.make();
   const detailAtom = Atom.make(initial);
   const commands = {
@@ -104,7 +107,7 @@ function fixture(initial: EnvironmentThreadState) {
   };
   const workspace = createT3VoiceDelegatorWorkspace({
     registry,
-    threadShellsAtom: Atom.make<readonly EnvironmentThreadShell[]>([shell]),
+    threadShellsAtom: Atom.make<readonly EnvironmentThreadShell[]>(shells),
     projectsAtom: Atom.make<readonly EnvironmentProject[]>([project]),
     connectedIdsAtom: Atom.make<readonly EnvironmentId[]>([environmentId]),
     detailAtom: () => detailAtom,
@@ -262,6 +265,37 @@ it("cancels hydration before a delayed approval response can dispatch", async ()
     await expect(answer).rejects.toMatchObject({ name: "AbortError" });
     registry.set(detailAtom, live);
     expect(commands.approve).not.toHaveBeenCalled();
+  } finally {
+    registry.dispose();
+  }
+});
+
+it("seeds an outgoing call from connected threads, reserving space for the screen and the previous voice target", () => {
+  const past = {
+    ...shell,
+    id: ThreadId.make("previous"),
+    hasPendingUserInput: false,
+    runtime: null,
+  };
+  const waiting = Array.from({ length: 12 }, (_, i) => ({
+    ...shell,
+    id: ThreadId.make("waiting-" + i),
+  }));
+  const { workspace, registry } = fixture(state(), [
+    ...waiting,
+    shell,
+    past,
+    { ...shell, id: ThreadId.make("archived"), archivedAt: shell.updatedAt },
+    { ...shell, environmentId: EnvironmentId.make("offline") },
+  ]);
+  try {
+    const entries = workspace.getOpeningThreads!({ environmentId, threadId: past.id });
+    expect(entries).toHaveLength(6);
+    expect(entries.slice(0, 2).map((t) => t.threadId)).toEqual([threadId, past.id]);
+    expect(entries.slice(2).every((t) => t.status === "waiting_input")).toBe(true);
+    expect(
+      entries.every((t) => t.environmentId === environmentId && t.threadId !== "archived"),
+    ).toBe(true);
   } finally {
     registry.dispose();
   }
