@@ -17,6 +17,7 @@ export interface LiveVoiceStartConfig {
   readonly model: string;
   readonly voiceName: string;
   readonly systemInstruction: string;
+  readonly openingContext?: string;
   readonly toolsJson: string;
   readonly vadSensitivity?: VadSensitivity;
   readonly silenceDurationMs?: number;
@@ -83,6 +84,7 @@ export interface T3ThreadSummary extends T3ThreadRef {
   readonly updatedAt: number;
   readonly pendingRequestCount: number;
   readonly lastMessagePreview?: string;
+  readonly lastMessageRole?: "user" | "assistant" | "system";
 }
 
 const VoiceWorkspaceErrorCode = Schema.Literals([
@@ -194,6 +196,7 @@ export type VoiceMessageAdmission =
   | { readonly status: "unconfirmed" };
 
 export interface VoiceDelegatorWorkspace {
+  getOpeningThreads?(previousFocus: T3ThreadRef | null): readonly T3ThreadSummary[];
   getViewedThreadRef?(): T3ThreadRef | null;
   getViewedThread(): T3ThreadSummary | null;
   listProjects(signal?: AbortSignal): Promise<readonly T3ProjectSummary[]>;

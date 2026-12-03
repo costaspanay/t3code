@@ -27,6 +27,7 @@ export interface GeminiDelegationInput {
   readonly viewedThread: T3ThreadSummary | null;
   readonly focusedThread?: T3ThreadRef | null;
   readonly conversationTail?: string;
+  readonly openingContext?: string;
   readonly signal?: AbortSignal;
   readonly onThreadTouched?: (thread: T3ThreadRef) => void;
   readonly mutationCache?: VoiceMutationCache;
@@ -271,7 +272,15 @@ export class GeminiDelegator {
     const contents: Content[] = [
       {
         role: "user",
-        parts: [{ text: JSON.stringify({ request: input.request, intent: input.intent }) }],
+        parts: [
+          {
+            text: JSON.stringify({
+              request: input.request,
+              intent: input.intent,
+              openingSnapshot: input.openingContext,
+            }),
+          },
+        ],
       },
     ];
     const instruction = buildDelegatorSystemInstruction({
