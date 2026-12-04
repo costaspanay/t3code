@@ -849,7 +849,9 @@ export class VoiceCallController {
         if (this.session !== session || this.snapshot.phase !== "connected") return;
         this.inject(
           delegation.name,
-          isDirectVoiceTool(delegation.name) ? payload : JSON.parse(payload).spokenSummary,
+          isDirectVoiceTool(delegation.name) || isElevenDirectTool(delegation.name)
+            ? payload
+            : JSON.parse(payload).spokenSummary,
           undefined,
           !silent,
         );
