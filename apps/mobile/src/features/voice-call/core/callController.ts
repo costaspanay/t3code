@@ -284,8 +284,6 @@ export class VoiceCallController {
         session.openingVersions.set(key, version);
         const prior = previous?.versions.get(key);
         return {
-          environmentId: row.environmentId,
-          threadId: row.threadId,
           environment: clip(row.environmentLabel, 80),
           project: clip(row.projectName, 100),
           title: clip(row.title, 140),
