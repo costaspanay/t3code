@@ -27,6 +27,12 @@ struct GeminiLiveConfig: Sendable {
   let outgoing: Bool
   let startSpeaker: Bool
   let startMuted: Bool
+  /// `gemini` or `elevenlabs`. ElevenLabs calls use `apiKey` for the signed URL and `agentID`
+  /// for the provisioned agent; `model` and `voiceName` describe the agent for diagnostics.
+  let provider: String
+  let agentID: String
+
+  var isEleven: Bool { provider == "elevenlabs" }
 
   init(options: [String: Any]) throws {
     func string(_ key: String) -> String {
@@ -45,8 +51,11 @@ struct GeminiLiveConfig: Sendable {
     outgoing = (options["outgoing"] as? Bool) == true
     startSpeaker = (options["startSpeaker"] as? Bool) ?? outgoing
     startMuted = (options["startMuted"] as? NSNumber)?.boolValue ?? false
+    provider = string("provider").lowercased() == "elevenlabs" ? "elevenlabs" : "gemini"
+    agentID = string("agentId")
     if apiKey.isEmpty { throw GeminiLiveConfigError.missing("apiKey") }
-    if model.isEmpty { throw GeminiLiveConfigError.missing("model") }
+    if provider == "elevenlabs" && agentID.isEmpty { throw GeminiLiveConfigError.missing("agentId") }
+    if provider == "gemini" && model.isEmpty { throw GeminiLiveConfigError.missing("model") }
     _ = try tools()
   }
 
@@ -120,7 +129,7 @@ enum SecretRedactor {
       }
     }
     return result.replacingOccurrences(
-      of: "(?i)\\b(key|access_token)=[^&\\s\"'<>]*",
+      of: "(?i)\\b(key|access_token|conversation_signature)=[^&\\s\"'<>]*",
       with: "$1=\(placeholder)",
       options: .regularExpression
     )
@@ -249,6 +258,8 @@ struct GeminiMicrophoneInput {
   }
 
   let explicit: Bool
+  /// ElevenAgents detects turns server-side and takes plain audio chunks.
+  private let eleven: Bool
   private let silenceMs: Int
   private let threshold: Double
   private var level = MicrophoneSpeechLevel()
@@ -260,12 +271,14 @@ struct GeminiMicrophoneInput {
   private(set) var speaking = false
 
   init(config: GeminiLiveConfig) {
-    explicit = config.modelResourceName == "models/gemini-3.8-live"
+    eleven = config.isEleven
+    explicit = !eleven && config.modelResourceName == "models/gemini-3.8-live"
     silenceMs = config.silenceDurationMs
     threshold = config.vadSensitivity == "low" ? 180 : config.vadSensitivity == "high" ? 70 : 105
   }
 
   mutating func consume(_ pcm: Data) -> Output {
+    if eleven { return Output(messages: [ElevenAgentsCommand.audio(pcm)]) }
     if !explicit {
       let finished = boundary.endsTurn(pcm, silenceMs: silenceMs)
       var result = Output(messages: [GeminiLiveCommand.audio(pcm)], finished: finished)
@@ -418,6 +431,8 @@ enum GeminiLiveServerEvent: Equatable {
   case generationComplete
   case turnComplete
   case goAway(timeLeft: TimeInterval?)
+  /// ElevenAgents liveness; answered with a `pong` carrying the same ID.
+  case ping(eventID: Int)
   case sessionResumptionUpdate(handle: String?, resumable: Bool)
   case error(String)
 

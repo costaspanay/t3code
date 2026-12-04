@@ -1,6 +1,7 @@
 import { msg } from "gt-react-native";
 import { m } from "../../../i18n/messages";
 import { LiveContentChunker } from "./contentChunker";
+import { ELEVEN_TOOL_ROUTES, isElevenDirectTool, isElevenSetupError } from "./elevenAgent";
 import { GeminiDelegator } from "./geminiDelegator";
 import type { VoiceMutationCache, GeminiDelegationResult } from "./geminiDelegator";
 import {
@@ -11,9 +12,10 @@ import {
 } from "./prompts";
 import { QuietGate } from "./quietGate";
 import type { QuietGateOptions } from "./quietGate";
+import { resolveThreadMatch } from "../t3/t3ThreadSearch";
 import { ReplyWatch, scopedRequestKey } from "./replyWatch";
 import type { ReplyWatchOptions, SpokenThreadUpdate } from "./replyWatch";
-import { isVoiceWorkspaceError } from "./types";
+import { isVoiceWorkspaceError, VoiceWorkspaceError } from "./types";
 import type {
   ActiveDelegation,
   LiveVoiceNativeEvent,
@@ -28,6 +30,8 @@ import type {
 
 export interface VoiceCallControllerOptions {
   readonly transport: LiveVoiceTransport;
+  /** Resolves the provisioned ElevenLabs agent for a call; required for ElevenLabs calls. */
+  readonly prepareElevenAgent?: (settings: VoiceSettings) => Promise<string>;
   readonly workspace: VoiceDelegatorWorkspace;
   readonly fetch?: typeof globalThis.fetch;
   readonly summaryModel?: string;
@@ -209,14 +213,33 @@ export class VoiceCallController {
         });
         session.unsubscribers.push(unsubWorkspace);
         if (viewedThread) this.workspace.watchThread?.(viewedThread);
+        const eleven = session.settings.voiceProvider === "elevenlabs";
+        const agentId = eleven
+          ? await this.options.prepareElevenAgent?.(session.settings)
+          : undefined;
+        if (this.session !== session) return;
+        if (eleven && !agentId) throw new Error("No ElevenLabs agent");
         session.nativeStarted = true;
         await this.transport.startCall({
-          apiKey: session.settings.apiKey,
-          model: session.settings.liveModel,
-          voiceName: session.settings.voiceName,
-          systemInstruction: buildLiveVoiceSystemInstruction(),
+          ...(eleven
+            ? {
+                provider: "elevenlabs" as const,
+                agentId,
+                apiKey: session.settings.elevenApiKey,
+                model: session.settings.elevenModel,
+                voiceName: session.settings.elevenVoiceId,
+                // The agent holds its own prompt and tools.
+                systemInstruction: "",
+                toolsJson: "",
+              }
+            : {
+                apiKey: session.settings.apiKey,
+                model: session.settings.liveModel,
+                voiceName: session.settings.voiceName,
+                systemInstruction: buildLiveVoiceSystemInstruction(),
+                toolsJson: buildLiveVoiceToolsJson(),
+              }),
           ...(session.openingContext ? { openingContext: session.openingContext } : {}),
-          toolsJson: buildLiveVoiceToolsJson(),
           vadSensitivity: session.settings.vadSensitivity,
           silenceDurationMs: session.settings.silenceDurationMs,
           startMuted: this.snapshot.muted,
@@ -225,9 +248,12 @@ export class VoiceCallController {
         if (this.session !== session) return;
         const route = Object.freeze({ ...this.transport.getAudioRoute() });
         this.publish({ route });
-      } catch {
+      } catch (error) {
         if (this.session === session)
-          void this.end(session, m(msg("Couldn't start the voice call.")));
+          void this.end(
+            session,
+            isElevenSetupError(error) ? error.message : m(msg("Couldn't start the voice call.")),
+          );
       }
     });
     this.publish({
@@ -482,7 +508,9 @@ export class VoiceCallController {
       socket: session.socket,
       abort: new AbortController(),
       reads: [],
-      ...(["list_threads", "read_thread", "search_threads"].includes(event.name)
+      ...(["list_threads", "read_thread", "search_threads", "t3_overview", "t3_read"].includes(
+        event.name,
+      )
         ? { lookupTurn: session.lookupTurn }
         : {}),
     };
@@ -494,7 +522,7 @@ export class VoiceCallController {
     };
     const configureCallback = this.options.configureCallback;
     const mutationCache = session.mutationCache;
-    if (isDirectVoiceTool(event.name)) {
+    if (isDirectVoiceTool(event.name) || isElevenDirectTool(event.name)) {
       // Serialize target selection and follow-ups in the order received, even when Live calls tools in parallel.
       const run = session.directQueue.then(() =>
         this.runDirectTool(session, delegation, event.argsJson, mutationCache),
@@ -572,16 +600,22 @@ export class VoiceCallController {
   ) {
     const signal = delegation.abort.signal;
     if (this.session !== session || signal.aborted) return;
-    const name = delegation.name;
+    const name: string = isElevenDirectTool(delegation.name)
+      ? ELEVEN_TOOL_ROUTES[delegation.name]
+      : delegation.name;
     const revision = ++session.focusRevision;
     const focus = session.focusedThread;
     if (name !== "list_threads") session.focusedThread = null;
     let result: GeminiDelegationResult & { data?: unknown; untrustedData?: boolean };
     try {
       if (session.socket !== delegation.socket) throw new Error("Connection changed");
-      const args: Record<string, unknown> = JSON.parse(raw);
+      let args: Record<string, unknown> = JSON.parse(raw);
       if (!args || typeof args !== "object" || Array.isArray(args))
         throw new Error("Invalid arguments");
+      if (isElevenDirectTool(delegation.name)) {
+        args = await this.namedToolArgs(delegation.name, args, focus, signal);
+        if (this.session !== session || signal.aborted) return;
+      }
       if (name !== "list_threads" && name !== "search_threads") {
         let target: T3ThreadRef | null = focus;
         if ("environmentId" in args || "threadId" in args) {
@@ -661,6 +695,67 @@ export class VoiceCallController {
     if (session.socketLive && this.snapshot.phase === "connected") this.deliver(session, delivery);
     else session.gate.enqueue(delivery);
     this.publishDelegations(session);
+  }
+
+  /** Turns an ElevenLabs tool's spoken thread name into the direct tool's exact target. */
+  private async namedToolArgs(
+    tool: keyof typeof ELEVEN_TOOL_ROUTES,
+    args: Record<string, unknown>,
+    focus: T3ThreadRef | null,
+    signal: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    if (tool === "t3_overview") {
+      return { limit: 12, ...(args.onlyActive === true ? { onlyActive: true } : {}) };
+    }
+    const target = await this.resolveSpokenThread(args, focus, signal);
+    const ids = { threadId: target.threadId, environmentId: target.environmentId };
+    switch (tool) {
+      case "t3_read":
+        return { ...ids, includeFullLatest: true };
+      case "t3_send":
+        return { ...ids, text: args.text, delivery: args.queue === true ? "queue" : "steer" };
+      case "t3_callback":
+        return { ...ids, trigger: args.when };
+    }
+  }
+
+  private async resolveSpokenThread(
+    args: Record<string, unknown>,
+    focus: T3ThreadRef | null,
+    signal: AbortSignal,
+  ): Promise<T3ThreadRef> {
+    if (args.onScreen === true) {
+      const viewed = this.workspace.getViewedThreadRef?.() ?? this.workspace.getViewedThread();
+      if (viewed) return viewed;
+      throw new VoiceWorkspaceError({
+        code: "not_found",
+        spokenMessage: "No thread is open on the phone screen.",
+      });
+    }
+    const spoken = typeof args.thread === "string" ? args.thread.trim().slice(0, 200) : "";
+    if (!spoken) {
+      if (focus) return focus;
+      throw new VoiceWorkspaceError({
+        code: "invalid_input",
+        spokenMessage: "Ask which thread the user means.",
+      });
+    }
+    const candidates = await this.workspace.searchThreads({ query: spoken, limit: 8 }, signal);
+    const match = resolveThreadMatch(candidates, spoken);
+    if (match.kind === "match") return match.match;
+    if (match.kind === "none") {
+      throw new VoiceWorkspaceError({
+        code: "not_found",
+        spokenMessage: `No thread matches "${spoken}". Ask the user for another name.`,
+      });
+    }
+    throw new VoiceWorkspaceError({
+      code: "ambiguous_thread",
+      spokenMessage: "Several threads match. Ask which one the user means.",
+      candidates: match.candidates.map((thread) =>
+        thread.projectName ? `${thread.title} (${thread.projectName})` : thread.title,
+      ),
+    });
   }
 
   // Give Live every requested result, but schedule speech only once for the group.

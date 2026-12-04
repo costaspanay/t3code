@@ -1,8 +1,9 @@
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { ensureElevenAgent, type ElevenAgentRecord } from "../core/elevenAgent";
 import type { VoiceSettings } from "../core/types";
 
-export type VoiceCallPreferences = Omit<VoiceSettings, "apiKey">;
+export type VoiceCallPreferences = Omit<VoiceSettings, "apiKey" | "elevenApiKey">;
 
 export const VOICE_CALL_VOICES = ["Aoede", "Puck", "Charon", "Kore", "Fenrir"] as const;
 export const VOICE_CALL_LIVE_MODELS = [
@@ -12,6 +13,9 @@ export const VOICE_CALL_LIVE_MODELS = [
 ] as const;
 
 export const DEFAULT_VOICE_CALL_PREFERENCES: VoiceCallPreferences = Object.freeze({
+  voiceProvider: "gemini",
+  elevenModel: "eleven_realtime_v1_mini",
+  elevenVoiceId: "",
   liveModel: VOICE_CALL_LIVE_MODELS[0],
   delegatorModel: "gemini-3.8-flash",
   voiceName: VOICE_CALL_VOICES[0],
@@ -21,6 +25,8 @@ export const DEFAULT_VOICE_CALL_PREFERENCES: VoiceCallPreferences = Object.freez
 
 const API_KEY = "t3code.voice-call.gemini-api-key.v1";
 const PREFERENCES_KEY = "t3code.voice-call.preferences.v1";
+const ELEVEN_KEY = "t3code.voice-call.elevenlabs-api-key.v1";
+const ELEVEN_AGENT_KEY = "t3code.voice-call.elevenlabs-agent.v1";
 
 export const voiceCallSettingsAtom = Atom.make(DEFAULT_VOICE_CALL_PREFERENCES).pipe(
   Atom.keepAlive,
@@ -29,6 +35,10 @@ export const voiceCallSettingsAtom = Atom.make(DEFAULT_VOICE_CALL_PREFERENCES).p
 export const voiceCallApiKeyConfiguredAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("voice-call:key-configured"),
+);
+export const voiceCallElevenKeyConfiguredAtom = Atom.make(false).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("voice-call:elevenlabs-key-configured"),
 );
 
 let pending: Promise<void> = Promise.resolve();
@@ -62,6 +72,14 @@ function normalizePreferences(value: Partial<VoiceCallPreferences>): VoiceCallPr
   const sensitivity = value.vadSensitivity;
   const silence = value.silenceDurationMs;
   return {
+    voiceProvider: value.voiceProvider === "elevenlabs" ? "elevenlabs" : "gemini",
+    elevenModel:
+      value.elevenModel === "eleven_realtime_v1_max" ? value.elevenModel : defaults.elevenModel,
+    elevenVoiceId:
+      typeof value.elevenVoiceId === "string" &&
+      /^[A-Za-z0-9]{1,64}$/u.test(value.elevenVoiceId.trim())
+        ? value.elevenVoiceId.trim()
+        : "",
     liveModel: text(value.liveModel, defaults.liveModel),
     delegatorModel: text(value.delegatorModel, defaults.delegatorModel),
     voiceName: text(value.voiceName, defaults.voiceName),
@@ -98,18 +116,21 @@ export function loadVoiceCallSettings(
 ): Promise<VoiceSettings> {
   return serialized(async () => {
     const store = await secureStorage().catch(() => null);
-    const [storedKey, storedPreferences] = await Promise.all([
+    const [storedKey, storedPreferences, storedEleven] = await Promise.all([
       store?.read(API_KEY).catch(() => null),
       store?.read(PREFERENCES_KEY).catch(() => undefined),
+      store?.read(ELEVEN_KEY).catch(() => null),
     ]);
     const apiKey = storedKey?.trim() ?? "";
+    const elevenApiKey = storedEleven?.trim() ?? "";
     const preferences =
       storedPreferences === undefined
         ? registry.get(voiceCallSettingsAtom)
         : parsePreferences(storedPreferences);
     registry.set(voiceCallSettingsAtom, preferences);
     registry.set(voiceCallApiKeyConfiguredAtom, apiKey.length > 0);
-    return { ...preferences, apiKey };
+    registry.set(voiceCallElevenKeyConfiguredAtom, elevenApiKey.length > 0);
+    return { ...preferences, apiKey, elevenApiKey };
   });
 }
 
@@ -163,4 +184,74 @@ export function saveVoiceCallPreferences(
     registry.set(voiceCallSettingsAtom, next);
     return next;
   });
+}
+
+export function saveElevenApiKey(
+  value: string,
+  registry: AtomRegistry.AtomRegistry = appAtomRegistry,
+): Promise<void> {
+  return serialized(async () => {
+    const key = value.trim();
+    if (!key) throw new Error("Enter an ElevenLabs API key.");
+    try {
+      const store = await secureStorage();
+      await store.write(ELEVEN_KEY, key);
+      // A different key can belong to another workspace; the agent is set up again on next call.
+      await store.remove(ELEVEN_AGENT_KEY);
+    } catch {
+      throw new Error("Could not save the ElevenLabs API key.");
+    }
+    registry.set(voiceCallElevenKeyConfiguredAtom, true);
+  });
+}
+
+export function clearElevenApiKey(
+  registry: AtomRegistry.AtomRegistry = appAtomRegistry,
+): Promise<void> {
+  return serialized(async () => {
+    try {
+      const store = await secureStorage();
+      await store.remove(ELEVEN_KEY);
+      await store.remove(ELEVEN_AGENT_KEY);
+    } catch {
+      throw new Error("Could not clear the ElevenLabs API key.");
+    }
+    registry.set(voiceCallElevenKeyConfiguredAtom, false);
+  });
+}
+
+export function readElevenAgentRecord(): Promise<ElevenAgentRecord | null> {
+  return serialized(async () => {
+    try {
+      const raw = await (await secureStorage()).read(ELEVEN_AGENT_KEY);
+      const record = raw ? (JSON.parse(raw) as Partial<ElevenAgentRecord> | null) : null;
+      return typeof record?.agentId === "string" &&
+        typeof record.version === "string" &&
+        record.toolIds &&
+        typeof record.toolIds === "object"
+        ? { agentId: record.agentId, version: record.version, toolIds: record.toolIds }
+        : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+export function saveElevenAgentRecord(record: ElevenAgentRecord): Promise<void> {
+  return serialized(async () => {
+    await (await secureStorage()).write(ELEVEN_AGENT_KEY, JSON.stringify(record));
+  });
+}
+
+/** Sets up or refreshes the ElevenLabs agent for this app version and returns its ID. */
+export async function prepareElevenAgent(settings: VoiceSettings): Promise<string> {
+  const record = await readElevenAgentRecord();
+  const next = await ensureElevenAgent({
+    apiKey: settings.elevenApiKey,
+    model: settings.elevenModel,
+    voiceId: settings.elevenVoiceId,
+    record,
+  });
+  if (next !== record) await saveElevenAgentRecord(next);
+  return next.agentId;
 }

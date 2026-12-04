@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { VoiceCallController } from "./callController";
+import { VoiceCallController, type VoiceCallControllerOptions } from "./callController";
+import { ElevenSetupError } from "./elevenAgent";
 import type {
   LiveVoiceNativeEvent,
   LiveVoiceTransport,
@@ -12,6 +13,10 @@ import type {
 
 const settings: VoiceSettings = {
   apiKey: "fixture-key",
+  voiceProvider: "gemini",
+  elevenApiKey: "",
+  elevenModel: "eleven_realtime_v1_mini",
+  elevenVoiceId: "",
   liveModel: "gemini-live",
   delegatorModel: "gemini-flash",
   voiceName: "Puck",
@@ -31,7 +36,7 @@ const thread: T3ThreadSummary = {
   pendingRequestCount: 0,
 };
 
-function setup() {
+function setup(options: Partial<VoiceCallControllerOptions> = {}) {
   const native = new Set<(event: LiveVoiceNativeEvent) => void>();
   const threadEvents = new Set<(event: T3ThreadWatchEvent) => void>();
   const transport = {
@@ -77,7 +82,7 @@ function setup() {
     },
   } satisfies VoiceDelegatorWorkspace;
   const fetch = vi.fn<typeof globalThis.fetch>();
-  const call = new VoiceCallController({ transport, workspace, fetch });
+  const call = new VoiceCallController({ transport, workspace, fetch, ...options });
   return {
     call,
     transport,
@@ -471,4 +476,100 @@ it("opens with cached work and carries a scoped previous focus into a second cal
   expect(fetch).not.toHaveBeenCalled();
   expect(transport.injectContext).not.toHaveBeenCalled();
   await call.stop();
+});
+
+it("starts an ElevenLabs call on its agent and resolves spoken thread names in app code", async () => {
+  vi.useFakeTimers();
+  try {
+    const prepareElevenAgent = vi.fn().mockResolvedValue("agent_1");
+    const { call, transport, workspace, native } = setup({ prepareElevenAgent });
+    const air = { ...thread, environmentId: "air", title: "Air Mirror" };
+    const twin = { ...thread, environmentId: "box", title: "Mirror" };
+    const tool = async (name: string, callId: string, args: object) => {
+      native({ type: "toolCall", name, callId, argsJson: JSON.stringify(args) });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const answer = (callId: string) =>
+      transport.sendToolResponse.mock.calls.find(([id]) => id === callId)?.[2] ?? "";
+    const eleven = {
+      ...settings,
+      voiceProvider: "elevenlabs" as const,
+      elevenApiKey: "eleven-fixture",
+    };
+    await call.start(eleven);
+    expect(prepareElevenAgent).toHaveBeenCalledExactlyOnceWith(eleven);
+    expect(transport.startCall).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        provider: "elevenlabs",
+        agentId: "agent_1",
+        apiKey: "eleven-fixture",
+        toolsJson: "",
+      }),
+    );
+    native({ type: "phase", phase: "connected" });
+
+    workspace.searchThreads.mockResolvedValue([thread, twin]);
+    await tool("t3_send", "ambiguous", { thread: "Mirror", text: "Go ahead." });
+    expect(workspace.sendMessage).not.toHaveBeenCalled();
+    expect(answer("ambiguous")).toContain("Several threads match");
+    expect(answer("ambiguous")).toContain("Mirror (Jarvis)");
+    expect(answer("ambiguous")).not.toContain('"box"');
+
+    workspace.searchThreads.mockResolvedValue([air, thread]);
+    workspace.sendMessage.mockResolvedValue({
+      thread: air,
+      admission: { status: "admitted", sequence: 3 },
+      admitted: true,
+      requestedDelivery: "queue",
+    });
+    await tool("t3_send", "named", {
+      thread: "air mirror",
+      text: "Use the blue one.",
+      queue: true,
+    });
+    expect(workspace.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      { environmentId: "air", threadId: "mirror", text: "Use the blue one.", delivery: "queue" },
+      expect.any(AbortSignal),
+    );
+
+    workspace.readThread.mockResolvedValue({
+      summary: air,
+      messages: [{ role: "assistant", text: "Blue adapter ordered.", createdAt: 4 }],
+      pendingRequests: [],
+    });
+    await tool("t3_read", "follow-up", {});
+    expect(workspace.readThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId: "air",
+        threadId: "mirror",
+        includeFullLatest: true,
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(answer("follow-up")).toContain("Blue adapter ordered.");
+
+    workspace.listThreads.mockResolvedValue([air]);
+    await tool("t3_overview", "overview", { onlyActive: true });
+    expect(workspace.listThreads).toHaveBeenCalledWith(
+      { limit: 12, onlyActive: true },
+      expect.any(AbortSignal),
+    );
+    await call.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ends an ElevenLabs call with the setup problem when its agent can't be prepared", async () => {
+  const prepareElevenAgent = vi.fn().mockRejectedValue(
+    new ElevenSetupError({
+      spokenMessage: "Realtime models are not available for this workspace.",
+      status: 403,
+    }),
+  );
+  const { call, transport } = setup({ prepareElevenAgent });
+  await call.start({ ...settings, voiceProvider: "elevenlabs", elevenApiKey: "eleven-fixture" });
+  await vi.waitFor(() => expect(call.getSnapshot().phase).toBe("ended"));
+  expect(call.getSnapshot().error).toBe("Realtime models are not available for this workspace.");
+  expect(transport.startCall).not.toHaveBeenCalled();
 });

@@ -188,6 +188,10 @@ export function createNativeLiveVoiceTransport(
         toolsJson: config.toolsJson,
       };
       if (config.openingContext) options.openingContext = config.openingContext;
+      if (config.provider === "elevenlabs") {
+        options.provider = config.provider;
+        options.agentId = config.agentId ?? "";
+      }
       if (config.vadSensitivity !== undefined) options.vadSensitivity = config.vadSensitivity;
       if (config.silenceDurationMs !== undefined)
         options.silenceDurationMs = config.silenceDurationMs;
