@@ -131,8 +131,8 @@ function toolConfig(tool: (typeof TOOLS)[number]) {
   };
 }
 
-// ElevenAgents' documented default voice, so clearing a custom voice restores it.
-const DEFAULT_VOICE_ID = "cjVigY5qzO86Huf0OWal";
+// Costas's Paul Bettany clone, so clearing a custom voice restores it.
+const DEFAULT_VOICE_ID = "OfZt5T36Ucs6WQcw3dMX";
 
 function agentConfig(input: {
   readonly model: ElevenRealtimeModel;
