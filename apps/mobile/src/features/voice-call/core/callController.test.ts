@@ -415,7 +415,8 @@ it("opens with cached work and carries a scoped previous focus into a second cal
   const other = {
     ...thread,
     environmentId: "air",
-    title: "Mirror on Air",
+    title: thread.title,
+    environmentLabel: "Air",
     status: "waiting_input" as const,
     pendingRequestCount: 1,
     lastMessagePreview: "Which adapter?",
@@ -427,13 +428,17 @@ it("opens with cached work and carries a scoped previous focus into a second cal
   const snapshot = (index: number) =>
     JSON.parse(transport.startCall.mock.calls[index]![0].openingContext!);
   expect(snapshot(0).threads).toEqual([
-    expect.objectContaining({ threadId: "mirror", environmentId: "mini", onScreen: true }),
+    expect.objectContaining({ title: "Mirror", environment: "Mini", onScreen: true }),
     expect.objectContaining({
-      environmentId: "air",
+      environment: "Air",
       status: "waiting_input",
       latestMessage: { role: "assistant", excerpt: "Which adapter?" },
     }),
   ]);
+  for (const entry of snapshot(0).threads) {
+    expect(entry).not.toHaveProperty("threadId");
+    expect(entry).not.toHaveProperty("environmentId");
+  }
   expect(workspace.listThreads).not.toHaveBeenCalled();
   expect(workspace.readThread).not.toHaveBeenCalled();
   workspace.readThread.mockResolvedValue({ summary: other, messages: [], pendingRequests: [] });
@@ -452,13 +457,13 @@ it("opens with cached work and carries a scoped previous focus into a second cal
   await call.start(settings);
   expect(snapshot(1).threads).toEqual([
     expect.objectContaining({
-      environmentId: "mini",
+      environment: "Mini",
       onScreen: true,
       changedSincePreviousOpening: false,
       previousFocus: false,
     }),
     expect.objectContaining({
-      environmentId: "air",
+      environment: "Air",
       previousFocus: true,
       changedSincePreviousOpening: true,
     }),

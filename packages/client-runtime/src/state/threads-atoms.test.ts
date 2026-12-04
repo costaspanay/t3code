@@ -269,6 +269,10 @@ describe("createEnvironmentThreadStateAtoms", () => {
   it.effect("keeps warm data and resumes a completed cursor without loading another snapshot", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
+      const peek = () =>
+        h.rawAtoms.peekCachedState(h.registry, h.ref.environmentId, h.ref.threadId);
+      expect(peek()).toBeUndefined();
+      expect(h.counts()).toEqual({ httpLoads: 0, diskLoads: 0, opened: 0, active: 0 });
       const unmount = h.registry.mount(h.stateAtom);
       const first = yield* Queue.take(h.subscriptions);
       yield* Queue.offer(first.events, {
@@ -287,6 +291,8 @@ describe("createEnvironmentThreadStateAtoms", () => {
       const before = currentThread(h.registry, h.stateAtom);
       unmount();
       yield* Deferred.await(first.closed);
+      expect(Option.getOrNull(peek()!.data)).toBe(before);
+      expect(h.counts()).toEqual({ httpLoads: 0, diskLoads: 1, opened: 1, active: 0 });
       const remount = h.registry.mount(h.stateAtom);
       expect(currentThread(h.registry, h.stateAtom)).toBe(before);
       const next = yield* Queue.take(h.subscriptions);

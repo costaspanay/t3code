@@ -89,6 +89,7 @@ function state(
 function fixture(
   initial: EnvironmentThreadState,
   shells: readonly EnvironmentThreadShell[] = [shell],
+  visibleShells: readonly EnvironmentThreadShell[] = shells,
 ) {
   const registry = AtomRegistry.make();
   const detailAtom = Atom.make(initial);
@@ -108,6 +109,9 @@ function fixture(
   const workspace = createT3VoiceDelegatorWorkspace({
     registry,
     threadShellsAtom: Atom.make<readonly EnvironmentThreadShell[]>(shells),
+    visibleThreadShellsAtom: Atom.make(visibleShells),
+    peekThreadState: (ref) =>
+      ref.threadId === threadId && ref.environmentId === environmentId ? initial : undefined,
     projectsAtom: Atom.make<readonly EnvironmentProject[]>([project]),
     connectedIdsAtom: Atom.make<readonly EnvironmentId[]>([environmentId]),
     detailAtom: () => detailAtom,
@@ -296,6 +300,49 @@ it("seeds an outgoing call from connected threads, reserving space for the scree
     expect(
       entries.every((t) => t.environmentId === environmentId && t.threadId !== "archived"),
     ).toBe(true);
+  } finally {
+    registry.dispose();
+  }
+});
+
+it("opens with visible cached conversation text and leaves hidden pending work and cold threads alone", () => {
+  const pendingHidden = { ...shell, id: ThreadId.make("hidden") };
+  const cold = { ...shell, id: ThreadId.make("cold") };
+  const message = {
+    createdBy: "user" as const,
+    creationSource: "mobile" as const,
+    id: MessageId.make("reply"),
+    threadId,
+    role: "assistant" as const,
+    text: "Which adapter?",
+    createdAt: when,
+    updatedAt: when,
+    runId: null,
+    nodeId: null,
+    attachments: [],
+    streaming: false,
+  };
+  const cached = {
+    ...state([
+      message,
+      { ...message, role: "system", id: MessageId.make("system"), text: "Internal setup" },
+    ]),
+    status: "cached" as const,
+  };
+  const { workspace, registry, detailAtom } = fixture(
+    cached,
+    [pendingHidden, shell, cold],
+    [shell, cold],
+  );
+  try {
+    const rows = workspace.getOpeningThreads!({ environmentId, threadId: pendingHidden.id });
+    expect(rows.map((t) => t.threadId)).toEqual([threadId, cold.id]);
+    expect(rows[0]).toMatchObject({
+      lastMessageRole: "assistant",
+      lastMessagePreview: "Which adapter?",
+    });
+    expect(rows[1]?.lastMessagePreview).toBeUndefined();
+    expect(registry.getNodes().has(detailAtom)).toBe(false);
   } finally {
     registry.dispose();
   }
