@@ -2769,7 +2769,7 @@ DEPENDENCIES:
   - "ExpoQuickActions (from `../../../node_modules/.pnpm/expo-quick-actions@6.0.2_expo@58.0.26_supports-color@8.1.1_typescript@6.0.3/node_modules/expo-quick-actions/ios`)"
   - "ExpoSecureStore (from `../../../node_modules/.pnpm/expo-secure-store@58.0.3_expo@58.0.26/node_modules/expo-secure-store/ios`)"
   - "ExpoSensors (from `../../../node_modules/.pnpm/expo-sensors@58.0.5_expo@58.0.26_react-native@0.88.1_@babel+core@7.29.7_supports-color@_1576cf6522ffd54178bc637eed3ff5d7/node_modules/expo-sensors/ios`)"
-  - "ExpoSharing (from `../../../node_modules/.pnpm/expo-sharing@58.0.23_patch_hash=bde74fcd671c701e96c5e94796f2dc8847da1578e3e8bd963c65559_dacec135abb1423036fafd97573a71d7/node_modules/expo-sharing/ios`)"
+  - "ExpoSharing (from `../../../node_modules/.pnpm/expo-sharing@58.0.23_patch_hash=e886a75e866008d250bcbab91b8e7ea430a47fd53fbcb9acfec9d6f_70aa7b2de92faf6089ee27b2c2173443/node_modules/expo-sharing/ios`)"
   - "ExpoSplashScreen (from `../../../node_modules/.pnpm/expo-splash-screen@58.0.14_expo@58.0.26_supports-color@8.1.1_typescript@6.0.3/node_modules/expo-splash-screen/ios`)"
   - "ExpoSQLite (from `../../../node_modules/.pnpm/expo-sqlite@58.0.18_expo@58.0.26_react-native@0.88.1_@babel+core@7.29.7_supports-color@_1f0d278d4df7c7317bab4af572c4c046/node_modules/expo-sqlite/ios`)"
   - "ExpoSymbols (from `../../../node_modules/.pnpm/expo-symbols@58.0.5_expo-font@58.0.12_expo@58.0.26_react-native@0.88.1_@babel+core@7.29_3e8596030471abee8859f7466e15d1c9/node_modules/expo-symbols/ios`)"
@@ -2870,7 +2870,7 @@ DEPENDENCIES:
   - ReactCodegen (from `build/generated/ios/ReactCodegen`)
   - "ReactCommon/turbomodule/core (from `../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_da6e9a0335c82e1f3445be2e29567972/node_modules/react-native/ReactCommon`)"
   - "ReactNativeDependencies (from `../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_da6e9a0335c82e1f3445be2e29567972/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)"
-  - "ReactNativeEnrichedMarkdown (from `../../../node_modules/.pnpm/react-native-enriched-markdown@file+apps+mobile+deps+react-native-enriched-markdown-1.2_70e9c8d1ab8a69bf596237c6e6244e5b/node_modules/react-native-enriched-markdown`)"
+  - "ReactNativeEnrichedMarkdown (from `../../../node_modules/.pnpm/react-native-enriched-markdown@file+apps+mobile+deps+react-native-enriched-markdown-1.2_b3b14a74ad34fadd126f15e0da4e19a1/node_modules/react-native-enriched-markdown`)"
   - RecaptchaInterop
   - "RNGestureHandler (from `../../../node_modules/.pnpm/react-native-gesture-handler@3.5.0_patch_hash=171379dd378f8f11e9187876dec2116e5cbf5f21c_0faa94d72c165824390b0998be75ec03/node_modules/react-native-gesture-handler`)"
   - "RNReanimated (from `../../../node_modules/.pnpm/react-native-reanimated@4.8.0_patch_hash=db905565fb5bd6f0fa7196d5bc417466556aba0abcd814_f9c68e03ff74b87f229cc54cb67172b5/node_modules/react-native-reanimated`)"
@@ -2988,7 +2988,7 @@ EXTERNAL SOURCES:
   ExpoSensors:
     :path: "../../../node_modules/.pnpm/expo-sensors@58.0.5_expo@58.0.26_react-native@0.88.1_@babel+core@7.29.7_supports-color@_1576cf6522ffd54178bc637eed3ff5d7/node_modules/expo-sensors/ios"
   ExpoSharing:
-    :path: "../../../node_modules/.pnpm/expo-sharing@58.0.23_patch_hash=bde74fcd671c701e96c5e94796f2dc8847da1578e3e8bd963c65559_dacec135abb1423036fafd97573a71d7/node_modules/expo-sharing/ios"
+    :path: "../../../node_modules/.pnpm/expo-sharing@58.0.23_patch_hash=e886a75e866008d250bcbab91b8e7ea430a47fd53fbcb9acfec9d6f_70aa7b2de92faf6089ee27b2c2173443/node_modules/expo-sharing/ios"
   ExpoSplashScreen:
     :path: "../../../node_modules/.pnpm/expo-splash-screen@58.0.14_expo@58.0.26_supports-color@8.1.1_typescript@6.0.3/node_modules/expo-splash-screen/ios"
   ExpoSQLite:
@@ -3187,7 +3187,7 @@ EXTERNAL SOURCES:
   ReactNativeDependencies:
     :podspec: "../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_da6e9a0335c82e1f3445be2e29567972/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec"
   ReactNativeEnrichedMarkdown:
-    :path: "../../../node_modules/.pnpm/react-native-enriched-markdown@file+apps+mobile+deps+react-native-enriched-markdown-1.2_70e9c8d1ab8a69bf596237c6e6244e5b/node_modules/react-native-enriched-markdown"
+    :path: "../../../node_modules/.pnpm/react-native-enriched-markdown@file+apps+mobile+deps+react-native-enriched-markdown-1.2_b3b14a74ad34fadd126f15e0da4e19a1/node_modules/react-native-enriched-markdown"
   RNGestureHandler:
     :path: "../../../node_modules/.pnpm/react-native-gesture-handler@3.5.0_patch_hash=171379dd378f8f11e9187876dec2116e5cbf5f21c_0faa94d72c165824390b0998be75ec03/node_modules/react-native-gesture-handler"
   RNReanimated:
@@ -3385,7 +3385,7 @@ SPEC CHECKSUMS:
   T3PreviewTunnel: 64444558a9d56ff7314c9f2226105f9112b9a9f7
   T3ReviewDiffNative: 1b9d27b1c2afe489c34d44774ebbeee1ff9ccc93
   T3SourceText: dee71491bf763faae7b0d968ff82ff0a5544eb5d
-  T3TerminalNative: 9b1ba06e71168517e98d42fc3847317106e8863c
+  T3TerminalNative: 502c473bbaa7a3fabbaecff7c4600ed078928404
   T3VoiceTranscription: 64b0ab4bea1bd481f5ae918f35d72f95449775fe
   T3WebSocket: 3aeeeb9b36a2550b8c94b69f30cb7f8443f98861
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
