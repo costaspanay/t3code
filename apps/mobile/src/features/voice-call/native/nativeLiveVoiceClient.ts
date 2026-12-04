@@ -187,6 +187,7 @@ export function createNativeLiveVoiceTransport(
         systemInstruction: config.systemInstruction,
         toolsJson: config.toolsJson,
       };
+      if (config.openingContext) options.openingContext = config.openingContext;
       if (config.vadSensitivity !== undefined) options.vadSensitivity = config.vadSensitivity;
       if (config.silenceDurationMs !== undefined)
         options.silenceDurationMs = config.silenceDurationMs;

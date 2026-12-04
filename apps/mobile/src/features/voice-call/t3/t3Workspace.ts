@@ -142,6 +142,8 @@ interface VoiceWorkspaceCommands {
 
 export interface VoiceWorkspaceDependencies {
   readonly registry: AtomRegistry.AtomRegistry;
+  readonly visibleThreadShellsAtom: Atom.Atom<readonly EnvironmentThreadShell[]>;
+  readonly peekThreadState: (ref: ScopedThreadRef) => EnvironmentThreadState | undefined;
   readonly threadShellsAtom: Atom.Atom<readonly EnvironmentThreadShell[]>;
   readonly projectsAtom: Atom.Atom<readonly EnvironmentProject[]>;
   readonly connectedIdsAtom: Atom.Atom<readonly EnvironmentId[]>;
@@ -554,6 +556,9 @@ export function createT3VoiceDelegatorWorkspace(
   const deps: VoiceWorkspaceDependencies = {
     registry,
     threadShellsAtom: environmentThreadShells.threadShellsAtom,
+    visibleThreadShellsAtom: environmentThreadShells.visibleThreadShellsAtom,
+    peekThreadState: ({ environmentId, threadId }) =>
+      environmentThreads.peekCachedState(registry, environmentId, threadId),
     projectsAtom: environmentProjects.projectsAtom,
     connectedIdsAtom: connectedEnvironmentIdsAtom,
     detailAtom: ({ environmentId, threadId }) =>
@@ -671,7 +676,12 @@ export function createT3VoiceDelegatorWorkspace(
       status: threadStatus(shell),
       updatedAt: Date.parse(shell.updatedAt) || 0,
       pendingRequestCount: Number(hasPendingApproval(shell)) + Number(shell.hasPendingUserInput),
-      ...(preview ? { lastMessagePreview: clip(preview, 240) } : {}),
+      ...(preview
+        ? {
+            lastMessagePreview: clip(preview, 240),
+            lastMessageRole: shell.source.latestVisibleMessage?.role,
+          }
+        : {}),
     };
   };
 
@@ -957,6 +967,61 @@ export function createT3VoiceDelegatorWorkspace(
 
   return {
     getViewedThreadRef: deps.viewedThread,
+    getOpeningThreads(previousFocus) {
+      const connected = new Set(connectedIds());
+      const shells = registry
+        .get(deps.visibleThreadShellsAtom)
+        .filter(
+          (shell) =>
+            connected.has(shell.environmentId) &&
+            shell.archivedAt == null &&
+            shell.deletedAt == null,
+        );
+      const selected = new Set<EnvironmentThreadShell>();
+      for (const ref of [deps.viewedThread(), previousFocus]) {
+        const match =
+          ref &&
+          shells.find((row) => row.id === ref.threadId && row.environmentId === ref.environmentId);
+        if (match) selected.add(match);
+      }
+      const recent = [...shells].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      for (const group of [
+        recent.filter((s) => hasPendingApproval(s) || s.hasPendingUserInput),
+        recent,
+      ]) {
+        for (const row of group) {
+          selected.add(row);
+          if (selected.size === 6) break;
+        }
+        if (selected.size === 6) break;
+      }
+      return Array.from(selected, (shell) => {
+        const summary = summarizeThread(shell);
+        if (summary.lastMessagePreview) return summary;
+        const state = deps.peekThreadState(scope(shell));
+        if (!state || state.status === "deleted") return summary;
+        const projection = projectionOf(state);
+        let latest: OrchestrationV2ThreadProjection["messages"][number] | undefined;
+        for (const message of projection?.messages ?? []) {
+          if (
+            message.threadId !== shell.id ||
+            message.role === "system" ||
+            message.workflowScript ||
+            message.streaming ||
+            !message.text.trim()
+          )
+            continue;
+          if (
+            !latest ||
+            DateTime.toEpochMillis(message.createdAt) >= DateTime.toEpochMillis(latest.createdAt)
+          )
+            latest = message;
+        }
+        return latest
+          ? { ...summary, lastMessagePreview: clip(latest.text, 240), lastMessageRole: latest.role }
+          : summary;
+      });
+    },
     getViewedThread() {
       const viewed = deps.viewedThread();
       const shell =

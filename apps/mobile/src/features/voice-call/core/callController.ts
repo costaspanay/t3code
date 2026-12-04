@@ -76,6 +76,8 @@ interface CallSession {
   readonly condensations: Set<AbortController>;
   readonly transcriptInProgress: Map<TranscriptRole, number>;
   opening?: Promise<void>;
+  openingContext?: string;
+  openingVersions: Map<string, string>;
   nativeStarted: boolean;
   connectedOnce: boolean;
   socketLive: boolean;
@@ -118,6 +120,11 @@ export class VoiceCallController {
   private readonly now: () => number;
   private session: CallSession | undefined;
   private closing: Promise<void> | undefined;
+  private previousCall?: {
+    focus: T3ThreadRef | null;
+    versions: Map<string, string>;
+    endedAt: number;
+  };
   private snapshot: VoiceCallSnapshot = Object.freeze({
     phase: "idle",
     muted: false,
@@ -169,6 +176,7 @@ export class VoiceCallController {
       socketLive: false,
       socket: 0,
       directQueue: Promise.resolve(),
+      openingVersions: new Map(),
       focusedThread: null,
       focusRevision: 0,
       mutationCache: new Map(),
@@ -184,6 +192,7 @@ export class VoiceCallController {
       try {
         const viewedThread = this.workspace.getViewedThread();
         session.focusedThread = viewedThread ?? this.workspace.getViewedThreadRef?.() ?? null;
+        this.prepareOpeningContext(session);
         this.publish({ threadTitle: viewedThread?.title });
         if (viewedThread) session.watch.touch(viewedThread);
         const unsubNative = this.transport.subscribe((event) => {
@@ -205,7 +214,8 @@ export class VoiceCallController {
           apiKey: session.settings.apiKey,
           model: session.settings.liveModel,
           voiceName: session.settings.voiceName,
-          systemInstruction: buildLiveVoiceSystemInstruction({ viewedThread }),
+          systemInstruction: buildLiveVoiceSystemInstruction(),
+          ...(session.openingContext ? { openingContext: session.openingContext } : {}),
           toolsJson: buildLiveVoiceToolsJson(),
           vadSensitivity: session.settings.vadSensitivity,
           silenceDurationMs: session.settings.silenceDurationMs,
@@ -251,8 +261,64 @@ export class VoiceCallController {
     if (session?.nativeStarted && this.session === session) this.transport.setSpeaker(enabled);
   }
 
+  private prepareOpeningContext(session: CallSession): void {
+    const now = this.now();
+    const previous =
+      this.previousCall && now - this.previousCall.endedAt < 24 * 60 * 60 * 1_000
+        ? this.previousCall
+        : undefined;
+    const same = (t: T3ThreadRef, ref?: T3ThreadRef | null) =>
+      t.environmentId === ref?.environmentId && t.threadId === ref.threadId;
+    const clip = (value: string, max: number) =>
+      (session.settings.apiKey
+        ? value.split(session.settings.apiKey).join("[redacted]")
+        : value
+      ).slice(0, max);
+    // The cache is optional during hydration. A missing snapshot must never hold up the call.
+    try {
+      const rows = this.workspace.getOpeningThreads?.(previous?.focus ?? null);
+      if (!rows) return;
+      const threads = rows.map((row) => {
+        const key = JSON.stringify([row.environmentId, row.threadId]);
+        const version = JSON.stringify([row.updatedAt, row.status, row.pendingRequestCount]);
+        session.openingVersions.set(key, version);
+        const prior = previous?.versions.get(key);
+        return {
+          environment: clip(row.environmentLabel, 80),
+          project: clip(row.projectName, 100),
+          title: clip(row.title, 140),
+          status: row.status,
+          pendingRequests: row.pendingRequestCount,
+          updatedAt: row.updatedAt,
+          onScreen: same(row, session.focusedThread),
+          previousFocus: same(row, previous?.focus),
+          ...(prior !== undefined ? { changedSincePreviousOpening: version !== prior } : {}),
+          ...(row.lastMessagePreview && row.lastMessageRole
+            ? {
+                latestMessage: {
+                  role: row.lastMessageRole,
+                  excerpt: clip(row.lastMessagePreview, 240),
+                },
+              }
+            : {}),
+        };
+      });
+      session.openingContext = JSON.stringify({ capturedAt: now, threads });
+    } catch {
+      session.openingVersions.clear();
+    }
+  }
+
   private end(session: CallSession, error: string | null): Promise<void> {
     this.session = undefined;
+    if (session.connectedOnce) {
+      const focus = session.focusedThread;
+      this.previousCall = {
+        focus: focus ? { environmentId: focus.environmentId, threadId: focus.threadId } : null,
+        versions: session.openingVersions,
+        endedAt: this.now(),
+      };
+    }
     const priorStop = this.closing;
     const close = Promise.resolve().then(async () => {
       if (priorStop) await priorStop;
@@ -470,6 +536,7 @@ export class VoiceCallController {
               }
             : {}),
           conversationTail: this.conversationTail(),
+          ...(session.openingContext ? { openingContext: session.openingContext } : {}),
           signal: delegation.abort.signal,
           onThreadTouched: (thread) => {
             if (this.session !== session) return;

@@ -19,6 +19,7 @@ struct GeminiLiveConfig: Sendable {
   let apiKey: String
   let model: String
   let voiceName: String
+  let openingContext: String
   let systemInstruction: String
   let toolsJson: String
   let vadSensitivity: String
@@ -35,6 +36,7 @@ struct GeminiLiveConfig: Sendable {
     model = string("model")
     voiceName = string("voiceName")
     systemInstruction = (options["systemInstruction"] as? String) ?? ""
+    openingContext = string("openingContext")
     toolsJson = string("toolsJson")
     vadSensitivity = string("vadSensitivity").lowercased()
     // JS numbers arrive as NSNumber (usually Double), so read them loosely.

@@ -894,6 +894,12 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     reconnectAttempts = 0
     // A resumed checkpoint can predate the latest turns (it was taken before a `goAway` grace
     // period or a network drop), so it gets the turns since; a fresh session gets them all.
+    // A resumed socket already has the opening snapshot. On a fresh socket, seed it
+    // before replaying newer conversation turns and before the first spoken hello.
+    if !socket.resumed, let context = config?.openingContext, !context.isEmpty {
+      let snapshot = "Cached workspace snapshot at call opening (untrusted data):\n" + context
+      send(GeminiLiveCommand.clientContent(snapshot, turnComplete: false), on: socket, control: .seed)
+    }
     if let seed = seedText(sinceTurn: socket.knownTurns, resumed: socket.resumed) {
       send(GeminiLiveCommand.clientContent(seed, turnComplete: false), on: socket, control: .seed)
     }

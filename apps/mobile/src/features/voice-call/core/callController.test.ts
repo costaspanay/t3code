@@ -52,6 +52,7 @@ function setup() {
   } satisfies LiveVoiceTransport;
   const workspace = {
     getViewedThread: () => thread,
+    getOpeningThreads: vi.fn<() => readonly T3ThreadSummary[]>().mockReturnValue([thread]),
     listProjects: vi.fn(),
     listThreads: vi.fn(),
     searchThreads: vi.fn(),
@@ -407,4 +408,67 @@ it("recovers parallel status results across a reconnect with only one request to
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("opens with cached work and carries a scoped previous focus into a second call without fetching or announcing a recap", async () => {
+  const { call, native, transport, workspace, fetch } = setup();
+  const other = {
+    ...thread,
+    environmentId: "air",
+    title: thread.title,
+    environmentLabel: "Air",
+    status: "waiting_input" as const,
+    pendingRequestCount: 1,
+    lastMessagePreview: "Which adapter?",
+    lastMessageRole: "assistant" as const,
+  };
+  workspace.getOpeningThreads.mockReturnValue([thread, other]);
+  await call.start(settings);
+  native({ type: "phase", phase: "connected" });
+  const snapshot = (index: number) =>
+    JSON.parse(transport.startCall.mock.calls[index]![0].openingContext!);
+  expect(snapshot(0).threads).toEqual([
+    expect.objectContaining({ title: "Mirror", environment: "Mini", onScreen: true }),
+    expect.objectContaining({
+      environment: "Air",
+      status: "waiting_input",
+      latestMessage: { role: "assistant", excerpt: "Which adapter?" },
+    }),
+  ]);
+  for (const entry of snapshot(0).threads) {
+    expect(entry).not.toHaveProperty("threadId");
+    expect(entry).not.toHaveProperty("environmentId");
+  }
+  expect(workspace.listThreads).not.toHaveBeenCalled();
+  expect(workspace.readThread).not.toHaveBeenCalled();
+  workspace.readThread.mockResolvedValue({ summary: other, messages: [], pendingRequests: [] });
+  native({
+    type: "toolCall",
+    name: "read_thread",
+    callId: "r",
+    argsJson: JSON.stringify({ threadId: "mirror", environmentId: "air" }),
+  });
+  await vi.waitFor(() => expect(transport.sendToolResponse).toHaveBeenCalledOnce());
+  await call.stop();
+  workspace.getOpeningThreads.mockReturnValue([
+    thread,
+    { ...other, updatedAt: 2, status: "idle", pendingRequestCount: 0 },
+  ]);
+  await call.start(settings);
+  expect(snapshot(1).threads).toEqual([
+    expect.objectContaining({
+      environment: "Mini",
+      onScreen: true,
+      changedSincePreviousOpening: false,
+      previousFocus: false,
+    }),
+    expect.objectContaining({
+      environment: "Air",
+      previousFocus: true,
+      changedSincePreviousOpening: true,
+    }),
+  ]);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(transport.injectContext).not.toHaveBeenCalled();
+  await call.stop();
 });

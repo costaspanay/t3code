@@ -27,7 +27,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { observeServerTime } from "../clock.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -1357,6 +1357,15 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   });
 
   return {
+    // Read only an existing resume cache. Mounting the live atom would start a thread subscription.
+    peekCachedState: (
+      registry: AtomRegistry.AtomRegistry,
+      environmentId: EnvironmentIdType,
+      threadId: ThreadIdType,
+    ) => {
+      const cache = resumeFamily(threadKey({ environmentId, threadId }));
+      return registry.getNodes().has(cache) ? registry.get(cache).snapshot?.state : undefined;
+    },
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
   };
