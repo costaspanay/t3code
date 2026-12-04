@@ -196,8 +196,18 @@ export function saveElevenApiKey(
     try {
       const store = await secureStorage();
       await store.write(ELEVEN_KEY, key);
-      // A different key can belong to another workspace; the agent is set up again on next call.
-      await store.remove(ELEVEN_AGENT_KEY);
+      // The new key may belong to another workspace. Keep the IDs but force a refresh, which
+      // updates them in place or recreates them where they don't exist, without orphaning any.
+      const raw = await store.read(ELEVEN_AGENT_KEY);
+      let record: unknown = null;
+      try {
+        record = raw ? JSON.parse(raw) : null;
+      } catch {
+        record = null;
+      }
+      if (record && typeof record === "object") {
+        await store.write(ELEVEN_AGENT_KEY, JSON.stringify({ ...record, version: "" }));
+      }
     } catch {
       throw new Error("Could not save the ElevenLabs API key.");
     }

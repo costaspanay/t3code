@@ -321,6 +321,7 @@ struct GeminiMicrophoneInput {
       speaking = false
       boundary = MicrophoneTurnBoundary()
     }
+    if eleven { return Output() }
     if !explicit { return Output(messages: [GeminiLiveCommand.audioStreamEnd], finished: true) }
     guard speaking else { return Output() }
     return Output(messages: [GeminiLiveCommand.spokenTurn(speech, complete: true)], finished: true)

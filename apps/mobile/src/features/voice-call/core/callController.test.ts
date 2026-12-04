@@ -554,6 +554,23 @@ it("starts an ElevenLabs call on its agent and resolves spoken thread names in a
       { limit: 12, onlyActive: true },
       expect.any(AbortSignal),
     );
+
+    const pending = Promise.withResolvers<unknown>();
+    workspace.readThread.mockReturnValueOnce(pending.promise);
+    await tool("t3_read", "read-across-reconnect", { thread: "air mirror" });
+    native({ type: "phase", phase: "reconnecting" });
+    pending.resolve({
+      summary: air,
+      messages: [{ role: "assistant", text: "Adapter arrives Friday.", createdAt: 5 }],
+      pendingRequests: [],
+    });
+    native({ type: "phase", phase: "connected" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(answer("read-across-reconnect")).toBe("");
+    expect(transport.injectContext).toHaveBeenLastCalledWith(
+      expect.stringContaining("Adapter arrives Friday."),
+      true,
+    );
     await call.stop();
   } finally {
     vi.useRealTimers();

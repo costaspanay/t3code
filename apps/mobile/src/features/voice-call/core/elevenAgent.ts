@@ -131,6 +131,9 @@ function toolConfig(tool: (typeof TOOLS)[number]) {
   };
 }
 
+// ElevenAgents' documented default voice, so clearing a custom voice restores it.
+const DEFAULT_VOICE_ID = "cjVigY5qzO86Huf0OWal";
+
 function agentConfig(input: {
   readonly model: ElevenRealtimeModel;
   readonly voiceId: string;
@@ -145,10 +148,7 @@ function agentConfig(input: {
         language: "en",
         prompt: { prompt: buildElevenVoicePrompt(), tool_ids: input.toolIds },
       },
-      tts: {
-        agent_output_audio_format: "pcm_24000",
-        ...(input.voiceId ? { voice_id: input.voiceId } : {}),
-      },
+      tts: { agent_output_audio_format: "pcm_24000", voice_id: input.voiceId || DEFAULT_VOICE_ID },
       asr: { user_input_audio_format: "pcm_16000" },
       // A pocket call is mostly silence; never nudge "are you still there?".
       turn: { turn_timeout: -1, silence_end_call_timeout: -1 },
