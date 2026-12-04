@@ -13,9 +13,9 @@ enum GeminiCallError: LocalizedError {
     switch self {
     case .microphoneDenied: return "Microphone access is off for T3 Code."
     case .stopped: return "The call ended before it connected."
-    case .connectTimeout: return "Timed out connecting to Gemini Live."
-    case .setupRejected(let reason): return reason.isEmpty ? "Gemini Live rejected the call setup." : reason
-    case .connectionLost(let reason): return reason.isEmpty ? "Lost the connection to Gemini Live." : reason
+    case .connectTimeout: return "Timed out connecting to the voice service."
+    case .setupRejected(let reason): return reason.isEmpty ? "The voice service rejected the call setup." : reason
+    case .connectionLost(let reason): return reason.isEmpty ? "Lost the connection to the voice service." : reason
     case .audioUnavailable(let reason): return reason.isEmpty ? "Call audio could not be restored." : reason
     }
   }
@@ -53,6 +53,7 @@ private final class LiveSocket: @unchecked Sendable {
   /// mistaken for "no update yet" and the handle this socket resumed from is not restored.
   var receivedResumptionUpdate = false
   var microphone: GeminiMicrophoneInput
+  var eleven = ElevenAgentsDecoder()
   var lastSignalAt: TimeInterval = 0
   var recoveredSilentInput = false
   var replyExpectedSince: TimeInterval?
@@ -394,7 +395,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     audio.resetReplyCounters()
     rebuiltGraphs = 0
     lastAudioEvent = "Starting"
-    diagnosticModel = config.modelResourceName
+    diagnosticModel = config.isEleven ? "ElevenLabs agent" : config.modelResourceName
     diagnosticMicMode = "Awaiting setup"
     recordedTurnOpen = false
     micBytes = 0
@@ -475,7 +476,44 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       delegate: SocketDelegate(coordinator: self),
       delegateQueue: socketQueue
     )
-    active = openSocket(resume: false)
+    connectActive(resume: false)
+  }
+
+  /// ElevenLabs signs each connection with a short-lived URL, so it is fetched before every
+  /// connect and reconnect. Gemini builds its request synchronously.
+  private func connectActive(resume: Bool) {
+    guard let config, let urlSession, active == nil else { return }
+    guard config.isEleven else {
+      active = openSocket(resume: resume)
+      return
+    }
+    let callEpoch = epoch
+    let request: URLRequest
+    do {
+      request = try ElevenAgentsCommand.signedURLRequest(agentID: config.agentID, apiKey: config.apiKey)
+    } catch {
+      fail(.setupRejected(error.localizedDescription))
+      return
+    }
+    urlSession.dataTask(with: request) { [weak self] data, response, error in
+      guard let self else { return }
+      self.queue.async {
+        guard self.epoch == callEpoch, self.running, self.active == nil else { return }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if let data, status == 200, let url = ElevenAgentsCommand.signedURL(from: data) {
+          self.active = self.openSocket(resume: resume, request: URLRequest(url: url))
+          return
+        }
+        let detail = error?.localizedDescription ?? data.flatMap { String(data: $0.prefix(300), encoding: .utf8) } ?? ""
+        let reason = self.redact("ElevenLabs refused the call (\(status)). \(detail)")
+        // A refused key or agent will be refused again; only a network failure is retried.
+        if !self.hasConnected || (400..<500).contains(status) {
+          self.fail(.setupRejected(reason))
+        } else {
+          self.scheduleReconnect(reason: reason)
+        }
+      }
+    }.resume()
   }
 
   private func teardown(reason: GeminiCallError) {
@@ -620,11 +658,11 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     return active
   }
 
-  private func openSocket(resume: Bool) -> LiveSocket? {
+  private func openSocket(resume: Bool, request signed: URLRequest? = nil) -> LiveSocket? {
     guard let config, let urlSession else { return nil }
     let request: URLRequest
     do {
-      request = try config.webSocketRequest()
+      request = try signed ?? config.webSocketRequest()
     } catch {
       fail(.setupRejected(error.localizedDescription))
       return nil
@@ -641,13 +679,13 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     nextSocketID += 1
     task.resume()
     // URLSession queues sends until the handshake finishes.
-    send(GeminiLiveCommand.setup(config, resumptionHandle: handle), on: socket)
+    send(config.isEleven ? ElevenAgentsCommand.initiation : GeminiLiveCommand.setup(config, resumptionHandle: handle), on: socket)
     receive(on: socket)
 
     let callEpoch = epoch
     queue.asyncAfter(deadline: .now() + Self.setupTimeout) { [weak self] in
       guard let self, self.epoch == callEpoch, !socket.ready else { return }
-      self.socketLost(socket.id, reason: "Gemini Live did not finish setup.", serverClosed: false)
+      self.socketLost(socket.id, reason: "The voice service did not finish setup.", serverClosed: false)
     }
     return socket
   }
@@ -777,8 +815,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     let work = DispatchWorkItem { [weak self] in
       guard let self, self.epoch == callEpoch else { return }
       self.reconnectWork = nil
-      guard self.active == nil else { return }
-      self.active = self.openSocket(resume: true)
+      self.connectActive(resume: true)
     }
     reconnectWork = work
     queue.asyncAfter(deadline: .now() + delay, execute: work)
@@ -786,7 +823,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
 
   private func handleFrame(_ data: Data, from socket: LiveSocket) {
     handlingFrame = true
-    for event in GeminiLiveServerEvent.decodeAll(data) {
+    let events = config?.isEleven == true ? socket.eleven.decodeAll(data) : GeminiLiveServerEvent.decodeAll(data)
+    for event in events {
       guard running, isCurrent(socket) else { break }
       if standby?.id == socket.id {
         handleStandby(event, socket: socket)
@@ -880,6 +918,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       trySwap()
     case .goAway(let timeLeft):
       goAwayReceived(timeLeft: timeLeft)
+    case .ping(let eventID):
+      send(ElevenAgentsCommand.pong(eventID), on: socket)
     case .error(let message):
       if hasConnected { emit("liveVoiceError", ["message": redact(message), "code": "server_error", "fatal": false]) }
       socketLost(socket.id, reason: message, serverClosed: true)
@@ -898,10 +938,10 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     // before replaying newer conversation turns and before the first spoken hello.
     if !socket.resumed, let context = config?.openingContext, !context.isEmpty {
       let snapshot = "Cached workspace snapshot at call opening (untrusted data):\n" + context
-      send(GeminiLiveCommand.clientContent(snapshot, turnComplete: false), on: socket, control: .seed)
+      send(content(snapshot, turnComplete: false), on: socket, control: .seed)
     }
     if let seed = seedText(sinceTurn: socket.knownTurns, resumed: socket.resumed) {
-      send(GeminiLiveCommand.clientContent(seed, turnComplete: false), on: socket, control: .seed)
+      send(content(seed, turnComplete: false), on: socket, control: .seed)
     }
     if !socket.resumed { sessionStartedAt = Date() }
     for item in undelivered where item.sentOn != socket.id {
@@ -918,7 +958,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     socket.lastCaptureAt = ProcessInfo.processInfo.systemUptime
     socket.lastSignalAt = socket.lastCaptureAt
     if !hasConnected, config?.outgoing == true {
-      let greeting = GeminiLiveCommand.clientContent("Open this call with a brief spoken hello. Then listen.", turnComplete: true)
+      let greeting = content("Open this call with a brief spoken hello. Then listen.", turnComplete: true)
       send(greeting, on: socket)
       socket.replyExpectedSince = ProcessInfo.processInfo.systemUptime
     }
@@ -1054,6 +1094,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   private func scheduleRotation() {
     rotationWork?.cancel()
     forcedSwapWork?.cancel()
+    // ElevenLabs has no session resumption or connection time limit to rotate ahead of.
+    guard config?.isEleven != true else { return }
     let callEpoch = epoch
     let elapsed = Date().timeIntervalSince(sessionStartedAt)
     let rotate = DispatchWorkItem { [weak self] in
@@ -1161,7 +1203,10 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       }
       if let start = socket.replyExpectedSince, now - start >= 12 {
         socket.replyExpectedSince = nil
-        emit("liveVoiceError", ["message": "Gemini has not replied. Try speaking again or select another Live model in Voice settings.", "fatal": false])
+        let message = config?.isEleven == true
+          ? "The voice agent has not replied. Try speaking again."
+          : "Gemini has not replied. Try speaking again or select another Live model in Voice settings."
+        emit("liveVoiceError", ["message": message, "fatal": false])
       }
     }
     if let sentAt = socket.pingSentAt, now - sentAt >= Self.pongTimeout {
@@ -1342,8 +1387,11 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       scheduling: scheduling
     )
     if let socket = attachedSocket, socket.id == ref.socketID {
+      let response = config?.isEleven == true
+        ? ElevenAgentsCommand.toolResult(id: ref.geminiID, resultJson: resultJson)
+        : GeminiLiveCommand.toolResponse(id: ref.geminiID, name: answer.name, resultJson: resultJson, scheduling: scheduling)
       send(
-        GeminiLiveCommand.toolResponse(id: ref.geminiID, name: answer.name, resultJson: resultJson, scheduling: scheduling),
+        response,
         on: socket,
         control: .toolResponse(answer)
       )
@@ -1363,6 +1411,12 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     )
   }
 
+  private func content(_ text: String, turnComplete: Bool) -> String {
+    config?.isEleven == true
+      ? ElevenAgentsCommand.content(text, turnComplete: turnComplete)
+      : GeminiLiveCommand.clientContent(text, turnComplete: turnComplete)
+  }
+
   private func deliverContext(_ text: String, turnComplete: Bool) {
     let item = PendingContext(id: nextContextID, text: text, turnComplete: turnComplete, sentOn: nil)
     nextContextID += 1
@@ -1375,7 +1429,7 @@ final class GeminiCallCoordinator: @unchecked Sendable {
     undelivered[index].sentOn = socket.id
     let item = undelivered[index]
     send(
-      GeminiLiveCommand.clientContent(item.text, turnComplete: item.turnComplete),
+      content(item.text, turnComplete: item.turnComplete),
       on: socket,
       control: .context(id: contextID)
     )
@@ -1520,6 +1574,8 @@ final class GeminiCallCoordinator: @unchecked Sendable {
   private func playbackChanged(_ playing: Bool) {
     guard running, assistantSpeaking != playing else { return }
     assistantSpeaking = playing
+    // ElevenLabs only sometimes reports a finished response; drained audio ends the turn.
+    if !playing, config?.isEleven == true { modelTurnActive = false }
     emit("assistantSpeaking", ["speaking": playing])
     if !playing { trySwap() }
   }

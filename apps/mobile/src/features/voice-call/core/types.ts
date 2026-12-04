@@ -3,8 +3,17 @@ import * as Schema from "effect/Schema";
 export type VoiceCallPhase = "idle" | "connecting" | "connected" | "reconnecting" | "ended";
 export type VadSensitivity = "low" | "default" | "high";
 
+export type VoiceProvider = "gemini" | "elevenlabs";
+export type ElevenRealtimeModel = "eleven_realtime_v1_mini" | "eleven_realtime_v1_max";
+
 export interface VoiceSettings {
+  /** Gemini key. ElevenLabs calls still use it for delegation and long-reply summaries. */
   readonly apiKey: string;
+  readonly voiceProvider: VoiceProvider;
+  readonly elevenApiKey: string;
+  readonly elevenModel: ElevenRealtimeModel;
+  /** Empty keeps the ElevenLabs agent's default voice. */
+  readonly elevenVoiceId: string;
   readonly liveModel: string;
   readonly delegatorModel: string;
   readonly voiceName: string;
@@ -13,6 +22,10 @@ export interface VoiceSettings {
 }
 
 export interface LiveVoiceStartConfig {
+  readonly provider?: VoiceProvider;
+  /** The provisioned ElevenLabs agent; required when `provider` is `elevenlabs`. */
+  readonly agentId?: string;
+  /** The live provider's key: Gemini's, or ElevenLabs' for a signed conversation URL. */
   readonly apiKey: string;
   readonly model: string;
   readonly voiceName: string;

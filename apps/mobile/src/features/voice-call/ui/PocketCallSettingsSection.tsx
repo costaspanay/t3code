@@ -10,12 +10,15 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { cn } from "../../../lib/cn";
 import { SettingsSection } from "../../settings/components/SettingsSection";
-import type { VadSensitivity } from "../core/types";
+import type { ElevenRealtimeModel, VadSensitivity, VoiceProvider } from "../core/types";
 import {
   VOICE_CALL_VOICES,
+  clearElevenApiKey,
   clearVoiceCallApiKey,
+  saveElevenApiKey,
   saveVoiceCallApiKey,
   saveVoiceCallPreferences,
+  voiceCallElevenKeyConfiguredAtom,
   voiceCallSettingsAtom,
   type VoiceCallPreferences,
 } from "../t3/voiceCallSecrets";
@@ -124,6 +127,13 @@ export function PocketCallSettingsSection() {
     });
   };
 
+  const eleven = preferences.voiceProvider === "elevenlabs";
+  /* oxlint-disable t3code/no-untranslated-copy -- product names */
+  const providers: readonly { value: VoiceProvider; label: string }[] = [
+    { value: "gemini", label: "Gemini Live" },
+    { value: "elevenlabs", label: "ElevenLabs" },
+  ];
+  /* oxlint-enable t3code/no-untranslated-copy */
   const sensitivities: readonly { value: VadSensitivity; label: string }[] = [
     { value: "low", label: gt({ context: "voice detection sensitivity" })`Low` },
     { value: "default", label: gt({ context: "voice detection sensitivity" })`Default` },
@@ -143,7 +153,9 @@ export function PocketCallSettingsSection() {
       title={gt`Pocket Voice Calls (Gemini Live)`}
       footer={
         call.isAvailable
-          ? gt`Talk to your T3 agents hands-free. Audio goes to Google Gemini with your own key.`
+          ? eleven
+            ? gt`Talk to your T3 agents hands-free. Audio goes to ElevenLabs with your own key; Gemini handles longer T3 requests.`
+            : gt`Talk to your T3 agents hands-free. Audio goes to Google Gemini with your own key.`
           : gt`Pocket calls need the iOS app build with Gemini Live support.`
       }
     >
@@ -207,46 +219,68 @@ export function PocketCallSettingsSection() {
 
       <RowBlock separated>
         <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          {gt({ context: "the Gemini voice that speaks" })`Voice`}
+          {gt({ context: "which service speaks during pocket calls" })`Voice provider`}
         </Text>
         <View className="flex-row flex-wrap gap-2">
-          {VOICE_CALL_VOICES.map((voice) => (
-            <Chip
-              key={voice}
-              label={voice}
-              selected={preferences.voiceName === voice}
-              onPress={() => save({ voiceName: voice })}
-            />
-          ))}
-        </View>
-        {preferences.liveModel.replace(/^models\//u, "").startsWith("gemini-4-live") && (
-          <GeminiVoiceLibrary
-            key={keyRevision}
-            configured={call.isConfigured}
-            voice={preferences.voiceName}
-            save={(voiceName) => save({ voiceName })}
-          />
-        )}
-      </RowBlock>
-
-      <RowBlock separated>
-        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-          {gt`Voice detection sensitivity`}
-        </Text>
-        <View className="flex-row flex-wrap gap-2">
-          {sensitivities.map((option) => (
+          {providers.map((option) => (
             <Chip
               key={option.value}
               label={option.label}
-              selected={preferences.vadSensitivity === option.value}
-              onPress={() => save({ vadSensitivity: option.value })}
+              selected={preferences.voiceProvider === option.value}
+              onPress={() => save({ voiceProvider: option.value })}
             />
           ))}
         </View>
-        <Text textRole="footnote" className="text-foreground-muted">
-          {sensitivityHint}
-        </Text>
       </RowBlock>
+
+      {eleven ? <ElevenSettingsRows preferences={preferences} save={save} /> : null}
+
+      {eleven ? null : (
+        <>
+          <RowBlock separated>
+            <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+              {gt({ context: "the Gemini voice that speaks" })`Voice`}
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              {VOICE_CALL_VOICES.map((voice) => (
+                <Chip
+                  key={voice}
+                  label={voice}
+                  selected={preferences.voiceName === voice}
+                  onPress={() => save({ voiceName: voice })}
+                />
+              ))}
+            </View>
+            {preferences.liveModel.replace(/^models\//u, "").startsWith("gemini-4-live") && (
+              <GeminiVoiceLibrary
+                key={keyRevision}
+                configured={call.isConfigured}
+                voice={preferences.voiceName}
+                save={(voiceName) => save({ voiceName })}
+              />
+            )}
+          </RowBlock>
+
+          <RowBlock separated>
+            <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+              {gt`Voice detection sensitivity`}
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              {sensitivities.map((option) => (
+                <Chip
+                  key={option.value}
+                  label={option.label}
+                  selected={preferences.vadSensitivity === option.value}
+                  onPress={() => save({ vadSensitivity: option.value })}
+                />
+              ))}
+            </View>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {sensitivityHint}
+            </Text>
+          </RowBlock>
+        </>
+      )}
 
       <Pressable
         accessibilityRole="button"
@@ -296,5 +330,164 @@ export function PocketCallSettingsSection() {
         />
       </RowBlock>
     </SettingsSection>
+  );
+}
+
+/* oxlint-disable t3code/no-untranslated-copy -- ElevenLabs model names */
+const MODELS: readonly { value: ElevenRealtimeModel; label: string }[] = [
+  { value: "eleven_realtime_v1_mini", label: "Realtime Mini" },
+  { value: "eleven_realtime_v1_max", label: "Realtime Max" },
+];
+/* oxlint-enable t3code/no-untranslated-copy */
+
+function ElevenSettingsRows(props: {
+  readonly preferences: VoiceCallPreferences;
+  readonly save: (patch: Partial<VoiceCallPreferences>) => void;
+}) {
+  const gt = useGT();
+  const { preferences, save } = props;
+  const configured = useAtomValue(voiceCallElevenKeyConfiguredAtom);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [voiceDraft, setVoiceDraft] = useState(preferences.elevenVoiceId);
+
+  const toggle = () => {
+    setDraft("");
+    setEditing(!editing);
+  };
+
+  const saveKey = () => {
+    if (!draft.trim() || saving) return;
+    setSaving(true);
+    saveElevenApiKey(draft)
+      .then(() => {
+        setDraft("");
+        setEditing(false);
+      })
+      .catch(() =>
+        Dialog.alert(
+          gt`Couldn’t save the API key`,
+          gt`The ElevenLabs API key wasn’t saved to the Keychain. Try again.`,
+        ),
+      )
+      .finally(() => setSaving(false));
+  };
+
+  const removeKey = () => {
+    Dialog.confirm({
+      title: gt`Remove the ElevenLabs API key?`,
+      message: gt`ElevenLabs pocket calls stop working until you add a key again.`,
+      confirmText: gt`Remove`,
+      destructive: true,
+      onConfirm: () => {
+        void clearElevenApiKey()
+          .then(() => setEditing(false))
+          .catch(() =>
+            Dialog.alert(
+              gt`Couldn’t remove the API key`,
+              gt`The ElevenLabs API key is still saved. Try again.`,
+            ),
+          );
+      },
+    });
+  };
+
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint={gt`Edits the ElevenLabs API key`}
+        accessibilityState={{ expanded: editing }}
+        onPress={toggle}
+        className="border-t border-border-subtle active:opacity-70"
+      >
+        <ListRowLayout
+          icon={{ ios: "key.fill", android: "lock" }}
+          label={gt`ElevenLabs API key`}
+          description={configured ? gt`Configured (saved in Keychain)` : gt`Not set`}
+          accessory={
+            <SymbolView
+              name={editing ? "chevron.up" : "chevron.down"}
+              size={14}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          }
+        />
+      </Pressable>
+      {editing ? (
+        <RowBlock>
+          <AppTextInput
+            accessibilityLabel={gt`ElevenLabs API key`}
+            placeholder={
+              configured
+                ? gt`Saved key · enter a new one to replace`
+                : gt`Paste your ElevenLabs API key`
+            }
+            value={draft}
+            onChangeText={setDraft}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            importantForAutofill="no"
+            maxLength={512}
+            editable={!saving}
+            returnKeyType="done"
+            onSubmitEditing={saveKey}
+          />
+          <View className="flex-row gap-2">
+            <Button
+              label={gt`Save Key`}
+              tone="primary"
+              size="compact"
+              loading={saving}
+              disabled={!draft.trim()}
+              onPress={saveKey}
+            />
+            {configured ? (
+              <Button label={gt`Remove`} tone="danger" size="compact" onPress={removeKey} />
+            ) : null}
+          </View>
+          <Text textRole="footnote" className="text-foreground-muted">
+            {gt`The key needs ElevenAgents access. T3 creates a private “T3 Pocket Voice” agent in your workspace on the first call.`}
+          </Text>
+        </RowBlock>
+      ) : null}
+
+      <RowBlock separated>
+        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+          {gt({ context: "ElevenLabs realtime voice model" })`Model`}
+        </Text>
+        <View className="flex-row flex-wrap gap-2">
+          {MODELS.map((model) => (
+            <Chip
+              key={model.value}
+              label={model.label}
+              selected={preferences.elevenModel === model.value}
+              onPress={() => save({ elevenModel: model.value })}
+            />
+          ))}
+        </View>
+        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+          {gt({ context: "ElevenLabs voice that speaks" })`Voice ID`}
+        </Text>
+        <AppTextInput
+          accessibilityLabel={gt`ElevenLabs voice ID`}
+          placeholder={gt`Default voice`}
+          value={voiceDraft}
+          onChangeText={setVoiceDraft}
+          onEndEditing={() => save({ elevenVoiceId: voiceDraft.trim() })}
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={64}
+          returnKeyType="done"
+        />
+        <Text textRole="footnote" className="text-foreground-muted">
+          {gt`Mini answers fastest. Gemini still handles longer T3 requests, so keep your Gemini key saved too.`}
+        </Text>
+      </RowBlock>
+    </>
   );
 }

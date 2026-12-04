@@ -15,7 +15,13 @@ import {
   isNativeLiveVoiceAvailable,
 } from "../native/nativeLiveVoiceClient";
 import { createT3VoiceDelegatorWorkspace } from "../t3/t3Workspace";
-import { loadVoiceCallSettings, voiceCallApiKeyConfiguredAtom } from "../t3/voiceCallSecrets";
+import {
+  loadVoiceCallSettings,
+  prepareElevenAgent,
+  voiceCallApiKeyConfiguredAtom,
+  voiceCallElevenKeyConfiguredAtom,
+  voiceCallSettingsAtom,
+} from "../t3/voiceCallSecrets";
 import { holdCallAudioUntilStopped } from "./callAudioLease";
 import { PocketCallOverlay } from "./PocketCallOverlay";
 import { VoiceCallContext, type VoiceCallContextValue } from "./voiceCallContext";
@@ -36,6 +42,7 @@ function sharedVoiceCall() {
     const controller = new VoiceCallController({
       transport: createNativeLiveVoiceTransport(),
       configureCallback: configurePocketCallback,
+      prepareElevenAgent,
       workspace: createT3VoiceDelegatorWorkspace(),
     });
     shared = { controller, store: createVoiceCallStore(controller) };
@@ -51,7 +58,11 @@ export function VoiceCallProvider(props: { readonly children: ReactNode }) {
   const gt = useGT();
   const { controller, store } = sharedVoiceCall();
   const isAvailable = isNativeLiveVoiceAvailable();
-  const isConfigured = useAtomValue(voiceCallApiKeyConfiguredAtom);
+  const geminiConfigured = useAtomValue(voiceCallApiKeyConfiguredAtom);
+  const elevenConfigured = useAtomValue(voiceCallElevenKeyConfiguredAtom);
+  const eleven = useAtomValue(voiceCallSettingsAtom).voiceProvider === "elevenlabs";
+  // ElevenLabs speaks; Gemini still runs delegated requests and reply summaries.
+  const isConfigured = geminiConfigured && (!eleven || elevenConfigured);
   const [expanded, setExpanded] = useState(false);
   const [errorDismissed, setErrorDismissed] = useState(false);
   // Bumped by every start, stop and unmount so a start still awaiting can tell it was superseded.
@@ -88,6 +99,17 @@ export function VoiceCallProvider(props: { readonly children: ReactNode }) {
     }
     const settings = await loadVoiceCallSettings();
     if (!current()) return;
+    if (settings.voiceProvider === "elevenlabs" && !settings.elevenApiKey) {
+      Dialog.alert(
+        gt`Add your ElevenLabs API key`,
+        gt`ElevenLabs pocket calls use your own ElevenLabs key. Save it in Settings > Voice.`,
+        [
+          { text: gt`Not now`, style: "cancel" },
+          { text: gt`Open Voice settings`, onPress: openSettings },
+        ],
+      );
+      return;
+    }
     if (!settings.apiKey) {
       Dialog.alert(
         gt`Add your Gemini API key`,
