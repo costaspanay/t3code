@@ -115,18 +115,24 @@ it("upgrades the saved legacy default once and preserves a later intentional swi
       "t3code.voice-call.preferences.v1",
       JSON.stringify({
         liveModel: "gemini-3.8-live",
+        elevenModel: "eleven_realtime_v1_mini",
         voiceName: "Kore",
         delegatorModel: "my-delegator",
       }),
     );
     await expect(loadVoiceCallSettings(registry)).resolves.toMatchObject({
       liveModel: "gemini-4-live",
+      elevenModel: "eleven_realtime_v1_max",
       voiceName: "Kore",
       delegatorModel: "my-delegator",
     });
-    await saveVoiceCallPreferences({ liveModel: "gemini-3.8-live" }, registry);
+    await saveVoiceCallPreferences(
+      { liveModel: "gemini-3.8-live", elevenModel: "eleven_realtime_v1_mini" },
+      registry,
+    );
     await expect(loadVoiceCallSettings(registry)).resolves.toMatchObject({
       liveModel: "gemini-3.8-live",
+      elevenModel: "eleven_realtime_v1_mini",
     });
   } finally {
     registry.dispose();

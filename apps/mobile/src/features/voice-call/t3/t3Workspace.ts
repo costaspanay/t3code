@@ -1125,7 +1125,9 @@ export function createT3VoiceDelegatorWorkspace(
             DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt),
         );
       const limit = voiceResultLimit(input.limit, 8, 30);
-      const latest = messages.findLast((message) => message.role === "assistant");
+      const assistantMessages = messages.filter((message) => message.role === "assistant");
+      const latest = assistantMessages.at(-1);
+      const previousAssistant = assistantMessages.at(-2);
       const recent = messages.slice(-limit);
       const excerpts =
         input.includeFullLatest && latest && !recent.includes(latest)
@@ -1152,7 +1154,14 @@ export function createT3VoiceDelegatorWorkspace(
           id: message.id,
           role: message.role,
           createdAt: DateTime.toEpochMillis(message.createdAt),
-          text: clip(message.text, input.includeFullLatest && message === latest ? 8_000 : 800),
+          text: clip(
+            message.text,
+            input.includeFullLatest && message === latest
+              ? 8_000
+              : input.includeFullLatest && message === previousAssistant
+                ? 2_400
+                : 800,
+          ),
         })),
       };
     },

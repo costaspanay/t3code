@@ -1,7 +1,12 @@
 import { msg } from "gt-react-native";
 import { m } from "../../../i18n/messages";
 import { LiveContentChunker } from "./contentChunker";
-import { ELEVEN_TOOL_ROUTES, isElevenDirectTool, isElevenSetupError } from "./elevenAgent";
+import {
+  ELEVEN_TOOL_ROUTES,
+  extractElevenAsrKeywords,
+  isElevenDirectTool,
+  isElevenSetupError,
+} from "./elevenAgent";
 import { GeminiDelegator } from "./geminiDelegator";
 import type { VoiceMutationCache, GeminiDelegationResult } from "./geminiDelegator";
 import {
@@ -31,7 +36,10 @@ import type {
 export interface VoiceCallControllerOptions {
   readonly transport: LiveVoiceTransport;
   /** Resolves the provisioned ElevenLabs agent for a call; required for ElevenLabs calls. */
-  readonly prepareElevenAgent?: (settings: VoiceSettings) => Promise<string>;
+  readonly prepareElevenAgent?: (
+    settings: VoiceSettings,
+    keywords?: readonly string[],
+  ) => Promise<string>;
   readonly workspace: VoiceDelegatorWorkspace;
   readonly fetch?: typeof globalThis.fetch;
   readonly summaryModel?: string;
@@ -81,6 +89,7 @@ interface CallSession {
   readonly transcriptInProgress: Map<TranscriptRole, number>;
   opening?: Promise<void>;
   openingContext?: string;
+  openingKeywords?: readonly string[];
   openingVersions: Map<string, string>;
   nativeStarted: boolean;
   connectedOnce: boolean;
@@ -215,7 +224,7 @@ export class VoiceCallController {
         if (viewedThread) this.workspace.watchThread?.(viewedThread);
         const eleven = session.settings.voiceProvider === "elevenlabs";
         const agentId = eleven
-          ? await this.options.prepareElevenAgent?.(session.settings)
+          ? await this.options.prepareElevenAgent?.(session.settings, session.openingKeywords)
           : undefined;
         if (this.session !== session) return;
         if (eleven && !agentId) throw new Error("No ElevenLabs agent");
@@ -330,6 +339,7 @@ export class VoiceCallController {
         };
       });
       session.openingContext = JSON.stringify({ capturedAt: now, threads });
+      session.openingKeywords = extractElevenAsrKeywords(rows);
     } catch {
       session.openingVersions.clear();
     }
@@ -711,7 +721,7 @@ export class VoiceCallController {
     const ids = { threadId: target.threadId, environmentId: target.environmentId };
     switch (tool) {
       case "t3_read":
-        return { ...ids, includeFullLatest: true };
+        return { ...ids, limit: 12, includeFullLatest: true };
       case "t3_send":
         return { ...ids, text: args.text, delivery: args.queue === true ? "queue" : "steer" };
       case "t3_callback":

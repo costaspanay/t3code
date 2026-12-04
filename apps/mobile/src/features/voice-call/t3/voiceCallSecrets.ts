@@ -14,7 +14,7 @@ export const VOICE_CALL_LIVE_MODELS = [
 
 export const DEFAULT_VOICE_CALL_PREFERENCES: VoiceCallPreferences = Object.freeze({
   voiceProvider: "gemini",
-  elevenModel: "eleven_realtime_v1_mini",
+  elevenModel: "eleven_realtime_v1_max",
   elevenVoiceId: "",
   liveModel: VOICE_CALL_LIVE_MODELS[0],
   delegatorModel: "gemini-3.8-flash",
@@ -74,7 +74,7 @@ function normalizePreferences(value: Partial<VoiceCallPreferences>): VoiceCallPr
   return {
     voiceProvider: value.voiceProvider === "elevenlabs" ? "elevenlabs" : "gemini",
     elevenModel:
-      value.elevenModel === "eleven_realtime_v1_max" ? value.elevenModel : defaults.elevenModel,
+      value.elevenModel === "eleven_realtime_v1_mini" ? value.elevenModel : defaults.elevenModel,
     elevenVoiceId:
       typeof value.elevenVoiceId === "string" &&
       /^[A-Za-z0-9]{1,64}$/u.test(value.elevenVoiceId.trim())
@@ -97,10 +97,14 @@ function parsePreferences(raw: string | null): VoiceCallPreferences {
     const data = JSON.parse(raw) as
       | (Partial<VoiceCallPreferences> & { modelVersion?: number })
       | null;
+    let next: Partial<VoiceCallPreferences> = data ?? {};
     if (data?.modelVersion === undefined && data?.liveModel === "gemini-3.8-live") {
-      return normalizePreferences({ ...data, liveModel: DEFAULT_VOICE_CALL_PREFERENCES.liveModel });
+      next = { ...next, liveModel: DEFAULT_VOICE_CALL_PREFERENCES.liveModel };
     }
-    return normalizePreferences(data ?? {});
+    if ((data?.modelVersion ?? 0) < 3 && data?.elevenModel === "eleven_realtime_v1_mini") {
+      next = { ...next, elevenModel: DEFAULT_VOICE_CALL_PREFERENCES.elevenModel };
+    }
+    return normalizePreferences(next);
   } catch {
     return DEFAULT_VOICE_CALL_PREFERENCES;
   }
@@ -177,7 +181,7 @@ export function saveVoiceCallPreferences(
         ...parsePreferences(await store.read(PREFERENCES_KEY)),
         ...patch,
       });
-      await store.write(PREFERENCES_KEY, JSON.stringify({ ...next, modelVersion: 2 }));
+      await store.write(PREFERENCES_KEY, JSON.stringify({ ...next, modelVersion: 3 }));
     } catch {
       throw new Error("Could not save voice call preferences.");
     }
@@ -254,12 +258,16 @@ export function saveElevenAgentRecord(record: ElevenAgentRecord): Promise<void> 
 }
 
 /** Sets up or refreshes the ElevenLabs agent for this app version and returns its ID. */
-export async function prepareElevenAgent(settings: VoiceSettings): Promise<string> {
+export async function prepareElevenAgent(
+  settings: VoiceSettings,
+  keywords?: readonly string[],
+): Promise<string> {
   const record = await readElevenAgentRecord();
   const next = await ensureElevenAgent({
     apiKey: settings.elevenApiKey,
     model: settings.elevenModel,
     voiceId: settings.elevenVoiceId,
+    ...(keywords ? { keywords } : {}),
     record,
   });
   if (next !== record) await saveElevenAgentRecord(next);

@@ -1,6 +1,11 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { elevenAgentVersion, ensureElevenAgent, isElevenSetupError } from "./elevenAgent";
+import {
+  elevenAgentVersion,
+  ensureElevenAgent,
+  extractElevenAsrKeywords,
+  isElevenSetupError,
+} from "./elevenAgent";
 
 function api() {
   const calls: { method: string; path: string; body: Record<string, unknown> }[] = [];
@@ -42,7 +47,10 @@ it("creates client tools and a realtime agent once, then reuses or repairs it", 
     conversation_config: {
       realtime_model: "eleven_realtime_v1_mini",
       tts: { agent_output_audio_format: "pcm_24000" },
-      asr: { user_input_audio_format: "pcm_16000" },
+      asr: {
+        user_input_audio_format: "pcm_16000",
+        keywords: ["callback", "CTO", "P&L", "PR", "T3"],
+      },
       turn: { turn_timeout: -1 },
       agent: { prompt: { tool_ids: Object.values(first.toolIds) } },
     },
@@ -120,4 +128,34 @@ it("reports a workspace without Realtime access in ElevenLabs' words", async () 
   expect(isElevenSetupError(error) && error.message).toBe(
     "Realtime models are not available for this workspace.",
   );
+});
+
+it("extracts deterministic workspace ASR keywords and includes them in agent config and version", async () => {
+  const keywords = extractElevenAsrKeywords([
+    { projectName: "Panay Industries", title: "CTO — Panay Industries" },
+    { projectName: "Panay Industries", title: "Alpha Research Desk" },
+  ]);
+  expect(keywords).toContain("CTO");
+  expect(keywords).toContain("Panay");
+  expect(keywords).toContain("Alpha");
+  expect(keywords).toContain("P&L");
+  expect(elevenAgentVersion("eleven_realtime_v1_max", "", keywords)).not.toBe(
+    elevenAgentVersion("eleven_realtime_v1_max", ""),
+  );
+
+  const { fetch, calls } = api();
+  await ensureElevenAgent({
+    apiKey: "xi-fixture",
+    model: "eleven_realtime_v1_max",
+    voiceId: "",
+    keywords,
+    record: null,
+    fetch,
+  });
+  expect(calls.at(-1)?.body).toMatchObject({
+    conversation_config: {
+      realtime_model: "eleven_realtime_v1_max",
+      asr: { user_input_audio_format: "pcm_16000", keywords },
+    },
+  });
 });

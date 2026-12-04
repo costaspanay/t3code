@@ -497,7 +497,15 @@ it("starts an ElevenLabs call on its agent and resolves spoken thread names in a
       elevenApiKey: "eleven-fixture",
     };
     await call.start(eleven);
-    expect(prepareElevenAgent).toHaveBeenCalledExactlyOnceWith(eleven);
+    expect(prepareElevenAgent).toHaveBeenCalledExactlyOnceWith(eleven, [
+      "callback",
+      "CTO",
+      "Jarvis",
+      "Mirror",
+      "P&L",
+      "PR",
+      "T3",
+    ]);
     expect(transport.startCall).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         provider: "elevenlabs",
@@ -542,6 +550,7 @@ it("starts an ElevenLabs call on its agent and resolves spoken thread names in a
       expect.objectContaining({
         environmentId: "air",
         threadId: "mirror",
+        limit: 12,
         includeFullLatest: true,
       }),
       expect.any(AbortSignal),

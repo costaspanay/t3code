@@ -347,3 +347,50 @@ it("opens with visible cached conversation text and leaves hidden pending work a
     registry.dispose();
   }
 });
+
+it("keeps a longer excerpt on the previous assistant reply when includeFullLatest is set", async () => {
+  const base = {
+    createdBy: "user" as const,
+    creationSource: "mobile" as const,
+    threadId,
+    runId: null,
+    nodeId: null,
+    streaming: false,
+    attachments: [],
+    updatedAt: when,
+  };
+  const live = state([
+    {
+      ...base,
+      id: MessageId.make("older"),
+      role: "assistant",
+      text: "o".repeat(2_000),
+      createdAt: DateTime.makeUnsafe("2026-11-30T12:00:00.001Z"),
+    },
+    {
+      ...base,
+      id: MessageId.make("previous"),
+      role: "assistant",
+      text: "p".repeat(3_000),
+      createdAt: DateTime.makeUnsafe("2026-11-30T12:00:00.002Z"),
+    },
+    {
+      ...base,
+      id: MessageId.make("heartbeat"),
+      role: "assistant",
+      text: "Watchdog green",
+      createdAt: DateTime.makeUnsafe("2026-11-30T12:00:00.003Z"),
+    },
+  ]);
+  const { workspace, registry } = fixture(live);
+  try {
+    const result = await workspace.readThread({ limit: 8, includeFullLatest: true });
+    expect(result.messages.map((message) => [message.id, message.text.length])).toEqual([
+      ["older", 800],
+      ["previous", 2_400],
+      ["heartbeat", 14],
+    ]);
+  } finally {
+    registry.dispose();
+  }
+});
