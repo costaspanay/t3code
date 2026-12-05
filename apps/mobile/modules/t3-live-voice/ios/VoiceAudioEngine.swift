@@ -11,11 +11,13 @@ enum AudioCue: String {
 enum VoiceAudioEngineError: LocalizedError {
   case noInput
   case formatUnavailable
+  case graphStopped
 
   var errorDescription: String? {
     switch self {
     case .noInput: return "No microphone input is available."
     case .formatUnavailable: return "The audio format for the call could not be created."
+    case .graphStopped: return "The call audio engine stopped immediately after starting."
     }
   }
 }
@@ -96,12 +98,25 @@ final class VoiceAudioEngine: @unchecked Sendable {
     guard !isRunning else { return }
     if self.tag != tag { preferVoiceProcessing = true }
     self.tag = tag
+    let useVoiceProcessing = preferVoiceProcessing && !bluetoothInput
+    do {
+      try startEngine(tag: tag, enableVoiceProcessing: useVoiceProcessing)
+    } catch {
+      guard useVoiceProcessing else { throw error }
+      // AVAudioSession .voiceChat already provides system voice processing; if the VPIO graph
+      // refuses to stay running on this route, fall back cleanly to unprocessed input.
+      preferVoiceProcessing = false
+      try startEngine(tag: tag, enableVoiceProcessing: false)
+    }
+  }
+
+  private func startEngine(tag: Int, enableVoiceProcessing: Bool) throws {
     let engine = AVAudioEngine()
     let input = engine.inputNode
     do {
       // HFP already provides a duplex call path. Enabling the voice-processing I/O unit
       // renegotiates that route while its capture and playback formats are settling.
-      if preferVoiceProcessing && !bluetoothInput { try input.setVoiceProcessingEnabled(true) }
+      if enableVoiceProcessing { try input.setVoiceProcessingEnabled(true) }
       voiceProcessingEnabled = input.isVoiceProcessingEnabled
     } catch {
       // The simulator and some routes refuse voice processing; the call still works, with echo.
@@ -134,6 +149,7 @@ final class VoiceAudioEngine: @unchecked Sendable {
     engine.prepare()
     do {
       try engine.start()
+      guard engine.isRunning else { throw VoiceAudioEngineError.graphStopped }
     } catch {
       input.removeTap(onBus: 0)
       player.removeTap(onBus: 0)
@@ -233,7 +249,18 @@ final class VoiceAudioEngine: @unchecked Sendable {
   /// A running player and a stopped graph need different handling at the call boundary.
   @discardableResult
   func enqueue(_ pcm: Data) -> ScheduleResult {
-    guard isRunning, let engine, engine.isRunning, let player else { return .graphStopped }
+    guard isRunning, let engine, let player else { return .graphStopped }
+    if !engine.isRunning {
+      guard engine.inputNode.outputFormat(forBus: 0).sampleRate == captureSampleRate else {
+        return .graphStopped
+      }
+      do {
+        try engine.start()
+      } catch {
+        return .graphStopped
+      }
+      guard engine.isRunning else { return .graphStopped }
+    }
     let frames = pcm.count / 2
     guard frames > 0,
       let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(frames)),

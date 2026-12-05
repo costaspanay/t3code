@@ -1625,7 +1625,16 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       diagnosticRoute = audioSession.currentRouteInfo().route
       // The old player was discarded. Only resubmit PCM that never reached it.
       playbackChanged(false)
-      try drainPendingReply()
+      do {
+        try drainPendingReply()
+      } catch {
+        guard audio.voiceProcessingEnabled else { throw error }
+        // VPIO can stop the graph immediately on speaker/route changes; retry once without it.
+        audio.useUnprocessedInput()
+        try audio.restart(bluetoothInput: audioSession.usesBluetoothMic)
+        playbackChanged(false)
+        try drainPendingReply()
+      }
       awaitingAudioRecovery = false
       audioRecoveryAttempts = 0
       rebuiltGraphs += 1
@@ -1634,18 +1643,26 @@ final class GeminiCallCoordinator: @unchecked Sendable {
       emit("routeChanged", audioSession.currentRouteInfo().dictionary)
     } catch {
       // A failed `restart()` already stopped the engine, so its "was playing" is gone; clear it here.
+      let usedVoiceProcessing = audio.voiceProcessingEnabled
       audio.stop()
       playbackChanged(false)
+      if usedVoiceProcessing { audio.useUnprocessedInput() }
+      if !pendingReply.isEmpty, ProcessInfo.processInfo.systemUptime - pendingReplySince > Self.pendingReplySeconds {
+        pendingReply.removeAll()
+      }
       awaitingAudioRecovery = true
       audioRecoveryAttempts += 1
-      lastAudioEvent = "Recovery failed: " + redact(error.localizedDescription)
-      emitPhaseIfChanged()
       let message = redact(error.localizedDescription)
+      lastAudioEvent = "Recovery failed: " + message
+      emitPhaseIfChanged()
       guard audioRecoveryAttempts < Self.maxAudioRecoveryAttempts else {
         fail(.audioUnavailable(message))
         return
       }
-      emit("liveVoiceError", ["message": message, "code": "audio_unavailable", "fatal": false])
+      // Keep the first silent route-settle retry quiet; surface status only if retries keep failing.
+      if audioRecoveryAttempts >= 2 {
+        emit("liveVoiceError", ["message": "Reconnecting call audio...", "code": "audio_unavailable", "fatal": false])
+      }
       let delays = Self.audioRecoveryDelays
       let delay = delays[min(max(audioRecoveryAttempts - 1, 0), delays.count - 1)]
       scheduleAudioRecovery(force: true, delay: delay)
