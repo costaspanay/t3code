@@ -1,7 +1,7 @@
 PODS:
   - boost (1.84.0):
     - ReactNativeDependencies
-  - ClerkExpo (0.4.8):
+  - ClerkExpo (1.0.0):
     - ExpoModulesCore
     - hermes-engine
     - RCTRequired
@@ -2725,7 +2725,7 @@ PODS:
 
 DEPENDENCIES:
   - boost (from `build/rndeps-facades/boost`)
-  - "ClerkExpo (from `../../../node_modules/.pnpm/@clerk+expo-native-components@0.4.8_patch_hash=7a808b92da8460750b85818552e13be3fb73d111_33c6e7d865bbaa2d2b296edd9431096b/node_modules/@clerk/expo-native-components/ios`)"
+  - "ClerkExpo (from `../../../node_modules/.pnpm/@clerk+expo-native-components@1.0.0_patch_hash=7a808b92da8460750b85818552e13be3fb73d111_eb9476f2f481c40f7c37fc941f157eb0/node_modules/@clerk/expo-native-components/ios`)"
   - DoubleConversion (from `build/rndeps-facades/DoubleConversion`)
   - "EASClient (from `../../../node_modules/.pnpm/expo-eas-client@58.0.2/node_modules/expo-eas-client/ios`)"
   - "EXConstants (from `../../../node_modules/.pnpm/expo-constants@58.0.16_expo@58.0.26_react-native@0.88.1_@babel+core@7.29.7_supports-col_5bfe97f7845cedd86bcbb11e920d498e/node_modules/expo-constants/ios`)"
@@ -2900,7 +2900,7 @@ EXTERNAL SOURCES:
   boost:
     :path: build/rndeps-facades/boost
   ClerkExpo:
-    :path: "../../../node_modules/.pnpm/@clerk+expo-native-components@0.4.8_patch_hash=7a808b92da8460750b85818552e13be3fb73d111_33c6e7d865bbaa2d2b296edd9431096b/node_modules/@clerk/expo-native-components/ios"
+    :path: "../../../node_modules/.pnpm/@clerk+expo-native-components@1.0.0_patch_hash=7a808b92da8460750b85818552e13be3fb73d111_eb9476f2f481c40f7c37fc941f157eb0/node_modules/@clerk/expo-native-components/ios"
   DoubleConversion:
     :path: build/rndeps-facades/DoubleConversion
   EASClient:
@@ -3225,7 +3225,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 8502bfdc46e2804408af2e163049ece181009af4
-  ClerkExpo: 9fa14b5ec2385967839b191dfc3d873b6c752315
+  ClerkExpo: 108d6f06b1346cf3993fcf44288cc43a14bfe779
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   EASClient: 672e41a9aa3481e4f4efbea7fc001573d9a7fa85
   EXConstants: aeda76f4be923fc719522ae162dd0b8c6483f9cc
