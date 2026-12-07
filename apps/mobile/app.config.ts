@@ -423,7 +423,7 @@ const config: ExpoConfig = {
         microphonePermission:
           "Allow T3 Code to use your microphone for voice input and pocket voice calls.",
         recordAudioAndroid: true,
-        enableBackgroundPlayback: false,
+        enableBackgroundPlayback: true,
         enableBackgroundRecording: false,
       },
     ],
@@ -489,6 +489,7 @@ const config: ExpoConfig = {
     // MainActivity mods run in reverse order; extend the tablet-orientation override.
     "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
+    "./plugins/withAndroidFreshLaunchIntent.cjs",
   ],
   extra: {
     appVariant: APP_VARIANT,
