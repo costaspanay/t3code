@@ -2833,7 +2833,7 @@ DEPENDENCIES:
   - "React-microtasksnativemodule (from `../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_029b8f7899b25e626d9b5e83ec508386/node_modules/react-native/ReactCommon/react/nativemodule/microtasks`)"
   - "React-mutationobservernativemodule (from `../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_029b8f7899b25e626d9b5e83ec508386/node_modules/react-native/ReactCommon/react/nativemodule/mutationobserver`)"
   - "react-native-keyboard-controller (from `../../../node_modules/.pnpm/react-native-keyboard-controller@1.23.0_patch_hash=2ed70ef8fcad54320fc4028dc81b1a4f9df8_5b9ccb38da37e6fccdfec2da7aecde13/node_modules/react-native-keyboard-controller`)"
-  - "react-native-menu (from `../../../node_modules/.pnpm/@react-native-menu+menu@2.0.0_patch_hash=6872ba71b9847c5a0210b1b896923dadc3860faedfe28d_d6a18ba11c9f984be187eafdd2622013/node_modules/@react-native-menu/menu`)"
+  - "react-native-menu (from `../../../node_modules/.pnpm/@react-native-menu+menu@2.0.0_patch_hash=931b0e1b5b2ec7329f194d1fa4f4096ac4a92576b5b2f9_90dfd0bac88ab88408d37c7fd1ee665f/node_modules/@react-native-menu/menu`)"
   - "react-native-safe-area-context (from `../../../node_modules/.pnpm/react-native-safe-area-context@5.11.1_react-native@0.88.1_@babel+core@7.29.7_supports-c_74a25071c55ddede07a8969dbc264bd4/node_modules/react-native-safe-area-context`)"
   - "react-native-webview (from `../../../node_modules/.pnpm/react-native-webview@14.0.1_patch_hash=71009983c76818bd5e73d4ca597f76efd04101600c84cd4b_9a8d46da9a5cb34c25d5e6beef9311d8/node_modules/react-native-webview`)"
   - "React-NativeModulesApple (from `../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_029b8f7899b25e626d9b5e83ec508386/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)"
@@ -3112,7 +3112,7 @@ EXTERNAL SOURCES:
   react-native-keyboard-controller:
     :path: "../../../node_modules/.pnpm/react-native-keyboard-controller@1.23.0_patch_hash=2ed70ef8fcad54320fc4028dc81b1a4f9df8_5b9ccb38da37e6fccdfec2da7aecde13/node_modules/react-native-keyboard-controller"
   react-native-menu:
-    :path: "../../../node_modules/.pnpm/@react-native-menu+menu@2.0.0_patch_hash=6872ba71b9847c5a0210b1b896923dadc3860faedfe28d_d6a18ba11c9f984be187eafdd2622013/node_modules/@react-native-menu/menu"
+    :path: "../../../node_modules/.pnpm/@react-native-menu+menu@2.0.0_patch_hash=931b0e1b5b2ec7329f194d1fa4f4096ac4a92576b5b2f9_90dfd0bac88ab88408d37c7fd1ee665f/node_modules/@react-native-menu/menu"
   react-native-safe-area-context:
     :path: "../../../node_modules/.pnpm/react-native-safe-area-context@5.11.1_react-native@0.88.1_@babel+core@7.29.7_supports-c_74a25071c55ddede07a8969dbc264bd4/node_modules/react-native-safe-area-context"
   react-native-webview:
