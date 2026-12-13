@@ -54,7 +54,6 @@ import {
   type VcsListRefsResult,
 } from "@t3tools/contracts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -1242,8 +1241,6 @@ export function createT3VoiceDelegatorWorkspace(
         ),
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         startFromOrigin: refs?.isRepo !== false && settings.newWorktreesStartFromOrigin,
-        worktreeBranchName:
-          workspace.mode === "worktree" ? buildTemporaryWorktreeBranchName(randomUUID) : "",
       });
       const { titleSeed: _titleSeed, ...fixedTitleLaunch } = launch;
       const command: StartThreadTurnInput = {
