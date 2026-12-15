@@ -1,7 +1,7 @@
 PODS:
   - boost (1.84.0):
     - ReactNativeDependencies
-  - ClerkExpo (1.0.0):
+  - ClerkExpo (1.1.3):
     - ExpoModulesCore
     - hermes-engine
     - RCTRequired
@@ -392,7 +392,7 @@ PODS:
   - GoogleUtilities/UserDefaults (8.1.5):
     - GoogleUtilities/Logger
     - GoogleUtilities/Privacy
-  - GtReactNative (12.0.0-samsara.15):
+  - GtReactNative (12.0.0-samsara.21):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2727,7 +2727,7 @@ PODS:
 
 DEPENDENCIES:
   - boost (from `build/rndeps-facades/boost`)
-  - "ClerkExpo (from `../../../node_modules/.pnpm/@clerk+expo-native-components@1.0.0_patch_hash=7a808b92da8460750b85818552e13be3fb73d111_b89e9391d471e0078ecb0b5e5314fe72/node_modules/@clerk/expo-native-components/ios`)"
+  - "ClerkExpo (from `../../../node_modules/.pnpm/@clerk+expo-native-components@1.1.3_patch_hash=a9b5006674a044e9d5007b0100de6e6cb32a6158_11c3bff047398e78202b182e576aaa4d/node_modules/@clerk/expo-native-components/ios`)"
   - DoubleConversion (from `build/rndeps-facades/DoubleConversion`)
   - "EASClient (from `../../../node_modules/.pnpm/expo-eas-client@58.0.2/node_modules/expo-eas-client/ios`)"
   - "EXConstants (from `../../../node_modules/.pnpm/expo-constants@58.0.16_295eb3a88785ced637964e88999aa005/node_modules/expo-constants/ios`)"
@@ -2788,7 +2788,7 @@ DEPENDENCIES:
   - fmt (from `build/rndeps-facades/fmt`)
   - glog (from `build/rndeps-facades/glog`)
   - GoogleUtilities
-  - "GtReactNative (from `../../../node_modules/.pnpm/gt-react-native@12.0.0-samsara.15_react-native@0.88.1_@babel+core@7.29.7_supports-color_13a8d43207c68a012f60fcf7d085e4b0/node_modules/gt-react-native`)"
+  - "GtReactNative (from `../../../node_modules/.pnpm/gt-react-native@12.0.0-samsara.21_@types+react@19.3.0_react-native@0.88.1_@babel+core@7_298f9484084c5f9d12cd9be917c1096a/node_modules/gt-react-native`)"
   - "hermes-engine (from `../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_029b8f7899b25e626d9b5e83ec508386/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)"
   - "NitroModules (from `../../../node_modules/.pnpm/react-native-nitro-modules@0.37.2_react-native@0.88.1_@babel+core@7.29.7_supports-color_c8a15993893efce510a18a5326a0773d/node_modules/react-native-nitro-modules`)"
   - RCT-Folly (from `build/rndeps-facades/RCT-Folly`)
@@ -2903,7 +2903,7 @@ EXTERNAL SOURCES:
   boost:
     :path: build/rndeps-facades/boost
   ClerkExpo:
-    :path: "../../../node_modules/.pnpm/@clerk+expo-native-components@1.0.0_patch_hash=7a808b92da8460750b85818552e13be3fb73d111_b89e9391d471e0078ecb0b5e5314fe72/node_modules/@clerk/expo-native-components/ios"
+    :path: "../../../node_modules/.pnpm/@clerk+expo-native-components@1.1.3_patch_hash=a9b5006674a044e9d5007b0100de6e6cb32a6158_11c3bff047398e78202b182e576aaa4d/node_modules/@clerk/expo-native-components/ios"
   DoubleConversion:
     :path: build/rndeps-facades/DoubleConversion
   EASClient:
@@ -3023,7 +3023,7 @@ EXTERNAL SOURCES:
   glog:
     :path: build/rndeps-facades/glog
   GtReactNative:
-    :path: "../../../node_modules/.pnpm/gt-react-native@12.0.0-samsara.15_react-native@0.88.1_@babel+core@7.29.7_supports-color_13a8d43207c68a012f60fcf7d085e4b0/node_modules/gt-react-native"
+    :path: "../../../node_modules/.pnpm/gt-react-native@12.0.0-samsara.21_@types+react@19.3.0_react-native@0.88.1_@babel+core@7_298f9484084c5f9d12cd9be917c1096a/node_modules/gt-react-native"
   hermes-engine:
     :podspec: "../../../node_modules/.pnpm/react-native@0.88.1_@babel+core@7.29.7_supports-color@8.1.1__@react-native+metro-config_029b8f7899b25e626d9b5e83ec508386/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
     :tag: hermes-v260318099.0.5
@@ -3230,7 +3230,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 8502bfdc46e2804408af2e163049ece181009af4
-  ClerkExpo: 108d6f06b1346cf3993fcf44288cc43a14bfe779
+  ClerkExpo: 3321bf8c0781f2b4d0cadf42976cb141c4d57118
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   EASClient: 672e41a9aa3481e4f4efbea7fc001573d9a7fa85
   EXConstants: aeda76f4be923fc719522ae162dd0b8c6483f9cc
@@ -3291,7 +3291,7 @@ SPEC CHECKSUMS:
   fmt: ba0886e864ebb21d14c98b2e12e164b8002f5b93
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   GoogleUtilities: 7dc09b3fa9ecb5c2298b952313d14628b61b9da3
-  GtReactNative: 9c077767ef2341b9769b8a28d8b75b086e21ab8b
+  GtReactNative: bbd7a40b15c4d78b400392a01c214aa0c9751dc9
   hermes-engine: fad86e6621008f83fd32648fe95f7cf1a00421a4
   NitroModules: f1a11047ebbb0202a7d0033d6e99ad0527d34b00
   RCT-Folly: 82921e585c0400eda46fac1068297aa9dfb035e4
