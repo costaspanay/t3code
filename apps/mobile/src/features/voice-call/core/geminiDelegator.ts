@@ -1,5 +1,5 @@
 import { msg } from "gt-react-native";
-import { m } from "../../../i18n/messages";
+import { m } from "./voiceMessages";
 import { LiveContentChunker } from "./contentChunker";
 import { buildDelegatorSystemInstruction, DELEGATOR_TOOL_DECLARATIONS } from "./prompts";
 import { isVoiceWorkspaceError, VoiceWorkspaceError } from "./types";

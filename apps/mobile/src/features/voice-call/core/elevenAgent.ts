@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
-import { m } from "../../../i18n/messages";
+import { m } from "./voiceMessages";
 
 import { LIVE_DELEGATION_TOOL_NAME } from "./prompts";
 import type { ElevenRealtimeModel } from "./types";

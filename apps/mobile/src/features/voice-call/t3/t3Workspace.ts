@@ -63,7 +63,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { randomUUID } from "expo-crypto";
 import { msg } from "gt-react-native";
-import { m } from "../../../i18n/messages";
+import { m } from "../core/voiceMessages";
 import { resolveNewTaskDraftWorkspace } from "../../threads/new-task-context-presentation";
 import { buildProjectThreadStartTurnInput } from "../../../lib/projectThreadStartTurn";
 import { resolveNewThreadRuntimeMode } from "../../threads/thread-settings-options";

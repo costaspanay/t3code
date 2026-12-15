@@ -1,5 +1,5 @@
 import { msg } from "gt-react-native";
-import { m } from "../../../i18n/messages";
+import { m } from "./voiceMessages";
 import { LiveContentChunker } from "./contentChunker";
 import type { T3ThreadRef, T3ThreadSummary, T3ThreadWatchEvent } from "./types";
 
