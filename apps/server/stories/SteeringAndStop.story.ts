@@ -605,7 +605,7 @@ describe("Regressions: Steering & Stop Safety", () => {
     );
   });
 
-  it.effect("a linked agent's queued command only holds back its own auto sends", () => {
+  it.effect("automatic agent updates steer past queued commands from the same sender", () => {
     const target = Thread.ref("target");
     const agent = { createdBy: "agent", creationSource: "mcp", deliveryIntent: "auto" } as const;
     const sender = {
@@ -619,7 +619,9 @@ describe("Regressions: Steering & Stop Safety", () => {
       Story.runningTurn(target, "first"),
       send("/context"),
       send("same sender", { ...sender, title: "Renamed" }),
-      Story.runs(target, ["running", "queued", "queued"]),
+      Story.call(Provider.steerTurn, { threadId: target, text: /same sender$/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.runs(target, ["running", "queued"]),
 
       send("other thread", { ...sender, threadId: Thread.ref("other") }),
       Story.call(Provider.steerTurn, { threadId: target, text: /other thread$/ }),
@@ -630,7 +632,9 @@ describe("Regressions: Steering & Stop Safety", () => {
 
       Story.when(Thread.send(target, "/help", agent)),
       Story.when(Thread.send(target, "unknown sender", agent)),
-      Story.runs(target, ["running", "queued", "queued", "queued", "queued"]),
+      Story.call(Provider.steerTurn, { threadId: target, text: /unknown sender$/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.runs(target, ["running", "queued", "queued"]),
     );
   });
 
