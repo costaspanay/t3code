@@ -8555,13 +8555,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    // An agent's automatic send must not overtake its own earlier message still queued
-    // (e.g. behind /compact), or the agent receives them out of send order. A message it
-    // explicitly queued as a later turn is no such barrier.
+    // Live corrections can pass an earlier queued report. Preserve sender order
+    // for restart fallbacks, which would otherwise interrupt the active work.
     if (
       command.deliveryIntent === "auto" &&
       command.createdBy === "agent" &&
-      (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
+      dispatchMode.type === "restart_active"
     ) {
       const queuedRuns = projection.runs.filter(
         (run) => run.status === "queued" && run.queueHeld !== true && run.explicitQueue !== true,
